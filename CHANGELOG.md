@@ -1,39 +1,63 @@
-# Changelog
+# Histórico do Larp Launcher Cinema
 
-O histórico está organizado por etapas de desenvolvimento. Os títulos descrevem as mudanças e não atribuem números retroativos ao launcher.
+A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.5**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
 
-## Instalação do zero e primeira preparação
+**Compatibilidade atual.** A instalação e a preparação foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
 
-- A Biblioteca mostra **Instalar o port** em uma pasta nova. O launcher detecta AMD ou NVIDIA e baixa o FULL oficial compatível com o compilador offline incluído.
-- A aba **Atualizações** consulta a GPU e o canal instalado, mostra versões e notas oficiais, instala a versão selecionada e mantém o histórico local. A instalação verifica o SHA-256 do ZIP e do runtime. Uma atualização interrompida pode ser recuperada.
-- A Biblioteca encaminha para **Configurar jogo** quando falta o caminho. A busca automática reaproveita caminhos válidos e procura nas pastas próximas. O botão coral **Detectar pasta do GTA** busca nas unidades locais, prioriza as pastas identificadas por versão e mostra os caminhos quando encontra mais de uma cópia.
-- Depois de uma instalação FULL nova, **Preparar cache** antecede **Jogar**. A conclusão da primeira preparação é registrada na instalação.
-- Se faltar um catálogo, o launcher abre uma sessão curta. Espera pelo menos 10 segundos após a janela aparecer e pela gravação do catálogo. Depois encerra a sessão e retoma a preparação. Se o jogo ficar no menu, o launcher orienta a entrar na partida.
-- A tela de cache passou a mostrar o tempo restante conforme o ritmo da fila e o tempo total na conclusão. **Parar preparação** funciona também quando o launcher reabre com o compilador ainda rodando.
+## 1.0 — Iniciar o jogo no Windows
 
-## Suporte NVIDIA e perfis
+- O primeiro executável passou a abrir o port a partir de uma instalação existente, pelo fluxo do `series-s.cmd`.
+- A Biblioteca ganhou seleção entre Xbox Series S e Series X. Para o Series X, o launcher informa o perfil ao runtime na inicialização, evitando que uma preferência anterior do jogo substitua a escolha.
+- O launcher passou a guardar as preferências de perfil, introdução e consulta de atualizações entre sessões.
 
-- Foi criado um compilador offline para o Larp oficial **v1.2.4 Windows NVIDIA**. O pacote unificado inclui também os compiladores AMD **v1.2.3-amd.2** e **v1.2.4-amd**. O launcher escolhe pelo SHA-256 do runtime.
-- Foi criada uma variante experimental que roda os workers offline NVIDIA em prioridade normal. A seleção do binário e a inicialização do modo offline foram validadas. O ganho de velocidade em uma RTX 5060 ainda precisa ser medido.
-- O preset **RTX 5060 · 1080p / 16 GB** adicionou ajustes para o Ryzen 7 5700X com DLSS Qualidade, geração de quadros 2×, Reflex, limite de 40 FPS, texturas um nível abaixo e orçamento de streaming de 2.500 MB. O modo indicado para esse perfil é Series S.
+## 1.1 — Preparação offline e distribuição para AMD
 
-## Interface Cinema e ajustes
+- O preparador offline passou a usar os catálogos de shaders e pipelines registrados em sessões do jogo. Ele grava o resultado no cache local e salva o progresso para retomada.
+- Foram preservados preparadores para os runtimes AMD `v1.2.3-amd.2` e `v1.2.4-amd`. O launcher confere o SHA-256 do executável do port para escolher o preparador correspondente.
+- A distribuição em ZIP reuniu o executável Windows, scripts, fontes e patches dos preparadores para instalação junto ao port. O primeiro ZIP preservado, `Larp-Launcher.zip`, já contém também componentes da interface Cinema.
 
-- A interface ganhou arte panorâmica, barra de título escura integrada, cantos arredondados e transições. Biblioteca, Configurações, Sistema e logs, Cache de shaders e Atualizações passaram a compartilhar a mesma navegação.
-- A Biblioteca mostra GPU, build instalada e resumo do cache. O botão de jogar acompanha a sessão e permite fechamento normal, espera ou fechamento forçado mediante confirmação.
-- Os seletores passam a expandir dentro do painel. A rolagem segue a paleta escura. A prévia dos logs quebra linhas de acordo com a largura da janela, oferece acompanhamento ao vivo e preserva o texto para leitura e cópia.
-- Foram adicionados ajustes rápidos, presets gráficos, preset pessoal, pesquisa e edição de gráficos, inicialização, controles e caminhos. A lista de opções passou a usar os valores do runtime quando disponíveis e a preservar valores antigos.
-- Foram corrigidos os valores de AMD Anti-Lag 2, retenção de pipelines em RAM, idioma e FPS do menu F10. O limite de inicialização continua seguindo `options.ini`.
-- Sistema e logs reúne hardware, verificação de arquivos, atividade, amostras de FPS e exportação de diagnóstico.
+## 1.2 — Interface Cinema, configurações e diagnóstico
 
-## Primeira versão do launcher
+- A Biblioteca ganhou arte panorâmica, barra de título escura integrada, cantos arredondados, animações e cartões com GPU, runtime instalado e resumo do cache.
+- Durante a sessão, **Jogar** muda para **Fechar jogo**. Se a saída normal demorar, o jogador pode aguardar ou confirmar o fechamento forçado. O launcher identifica a sessão da instalação antes de encerrá-la.
+- Biblioteca, Configurações, Sistema e logs e Atualizações passaram a compartilhar a navegação. Os seletores se expandem no próprio painel, com suporte a Enter e Esc. As barras de rolagem acompanham o tema escuro.
+- A prévia ao vivo exibe as últimas 250 linhas do log selecionado. Linhas longas se ajustam à largura da janela. Rolar para cima permite ler um trecho anterior e voltar ao fim retoma o acompanhamento.
+- O editor ganhou ajustes rápidos, pesquisa, presets gráficos e um preset pessoal. É possível editar gráficos, inicialização, controles e caminhos, revisar o rascunho e salvar alterações.
+- As listas de opções passaram a consultar as definições do runtime AMD conhecido ou os comentários do INI instalado. O editor preserva valores existentes. Foram corrigidos os campos de AMD Anti-Lag 2, retenção de pipelines em RAM, idioma e FPS do menu F10. O limite de inicialização segue o arquivo `options.ini`.
+- O diagnóstico reúne hardware, verificação da instalação e do DirectX, atividade recente e relatório ZIP com amostras de FPS quando disponíveis no log.
+- A aba Atualizações passou a consultar as releases oficiais pelo canal da GPU, avisar quando há atualização, exibir notas e registrar as versões observadas naquele PC. A última consulta fica disponível para leitura offline.
 
-- Executável Windows para abrir o port por seus scripts e escolher **Xbox Series S** ou **Xbox Series X**.
-- Preparação offline de shaders e pipelines para builds AMD compatíveis. O compilador usa o catálogo registrado em sessões anteriores e grava pontos de retomada.
-- Distribuição em ZIP para instalar junto ao port, com executável, scripts, compiladores offline e fontes.
+## 1.3 — Instalação FULL, troca de versão e catálogos de referência
 
-## Validação disponível
+- Em uma pasta nova, o launcher passou a oferecer o pacote FULL. Em uma instalação existente, a aba **Versões do projeto** permite selecionar a versão e instalar o UPDATE correspondente. O instalador verifica a integridade dos arquivos e permite recuperar uma atualização interrompida.
+- A preparação ganhou a ação **Parar preparação** e registros separados para progresso e erros.
+- Foram preservadas duas distribuições deste estágio. O arquivo `Larp-Launcher-Cinema.zip` contém o launcher e os auxiliares. O pacote local `Larp-Launcher-Cinema-com-referencia.zip` também inclui os catálogos binários de shaders e pipelines e as listas de pipelines desenhados e de quads. Esse catálogo de referência veio de uma instalação AMD.
 
-- As nove telas foram verificadas em tamanho mínimo, normal e maximizado. Também foram testados o fechamento de sessão, a quebra de linhas longas, a persistência de configurações e a restauração do fluxo após preparação simulada.
-- Foram testados um FULL oficial AMD v1.2.4 e a troca para v1.2.3-amd.2 por UPDATE em uma pasta isolada. O preparador AMD foi executado com um catálogo real.
-- Os logs do teste NVIDIA confirmaram criação de arquivos de cache. Também mostraram uma abertura usando uma pasta diferente da que continha os arquivos. O tempo final de abertura e a melhora da variante experimental continuam em avaliação.
+## 1.4 — Preparador NVIDIA experimental
+
+- O pacote `Larp-Launcher-Cinema-NVIDIA.zip` acrescentou um compilador offline para o port Windows NVIDIA `v1.2.4`, com seleção por hash do runtime. A preparação usa o catálogo registrado na instalação NVIDIA.
+- **NVIDIA em testes · validação pendente.** A compatibilidade do binário com esse runtime foi identificada. O reaproveitamento do cache no jogo e o tempo de abertura em hardware NVIDIA seguem em avaliação.
+
+## 1.5 — Pacote unificado e preparação guiada
+
+- O ZIP principal reúne os dois preparadores AMD e o preparador experimental NVIDIA. Em uma instalação vazia, a Biblioteca mostra **Instalar o port** e escolhe um FULL compatível com a GPU e com os preparadores incluídos.
+- Quando falta a pasta do jogo, a Biblioteca oferece **Configurar jogo**. A detecção reutiliza caminhos válidos e procura nas proximidades. O botão destacado **Detectar pasta do GTA** também busca nas unidades locais, priorizando as pastas GTA6.Xbox.v1.0.2.1-CYBERLEEK e GTA6.Xbox.v1.0.2.1. Havendo várias cópias, exibe os caminhos encontrados.
+- Após uma nova instalação FULL, **Preparar cache** é a ação principal até a primeira preparação terminar. O launcher registra a conclusão e libera **Jogar**.
+- Se faltar o catálogo, o launcher abre uma sessão curta do jogo, espera pelo menos dez segundos após a janela aparecer e verifica se houve gravação de pipelines. Quando há registros suficientes, fecha a sessão e continua a preparação. Se o menu não gerar registros, orienta o jogador a entrar na partida.
+- O painel estima o tempo restante a partir do ritmo da fila e informa a duração ao concluir. **Parar preparação** também reconhece um compilador que permaneceu ativo após reabrir o launcher.
+- O preset opcional **RTX 5060 · 1080p / 16 GB** foi incluído para Ryzen 7 5700X, com Series S recomendado, DLSS Qualidade, geração de quadros 2×, Reflex, limite de 40 FPS e orçamento de streaming de 2.500 MB. O usuário escolhe quando aplicar o perfil.
+- **NVIDIA em testes · validação pendente.** Um teste na RTX 5060 encontrou 58.278 arquivos de cache, cerca de 980 MB. Em outra abertura, o log apontou para um diretório diferente e listou zero entradas. Ainda falta confirmar o reaproveitamento em uma nova abertura com o diretório correto e medir o tempo até entrar no jogo.
+
+### 1.5 experimental — NVIDIA com prioridade normal
+
+O segundo ZIP da release altera a prioridade dos workers do preparador NVIDIA para normal. A seleção e a inicialização do modo offline foram verificadas. **O ganho de desempenho na RTX 5060 está pendente de teste comparativo** com o mesmo catálogo e a mesma quantidade de threads.
+
+## Testes registrados até a 1.5
+
+| Área | Resultado registrado |
+| --- | --- |
+| Interface | Nove telas verificadas nos tamanhos mínimo, normal e maximizado. |
+| Sessão, logs e configurações | Testados o fechamento do jogo, as linhas longas na prévia e a persistência das opções depois de salvar e reabrir. |
+| Instalação AMD | Testados o FULL oficial v1.2.4-amd e a troca por UPDATE para v1.2.3-amd.2 em instalação isolada. |
+| Preparação AMD | Preparador executado com catálogo real. Fluxo de liberação do botão Jogar também verificado com preparação simulada. |
+| NVIDIA | Criação de arquivos observada. Reutilização pelo jogo, tempo de abertura e efeito da prioridade normal pendentes. |
