@@ -1,4 +1,4 @@
-﻿# Larp Launcher
+# Larp Launcher
 
 O executável é instalado ao lado de `BUILD.txt` e `series-s.cmd`. Na tela inicial, escolha Xbox Series S ou X e clique em **Jogar**. As preferências de perfil, introdução e consulta automática ficam em `%LOCALAPPDATA%\LarpLauncher\preferences.ini`.
 
@@ -8,7 +8,7 @@ Durante a partida, **Jogar** passa a **Fechar jogo**. Se o jogo continuar aberto
 
 O histórico em **Atualizações** registra a primeira versão observada neste PC e as mudanças seguintes. **Versões do projeto** exibe as notas do canal da GPU e mantém a última consulta disponível para leitura offline. **Sistema e logs** permite acompanhar as últimas linhas do log do jogo ou do cache.
 
-**Cache de shaders** prepara o catálogo registrado em sessões anteriores e exibe os resultados da última execução. Os registros ficam em `launcher\offline-cache.log` e `launcher\offline-cache.err.log`. Os compiladores offline incluídos correspondem às builds AMD v1.2.3-amd.2 e v1.2.4-amd e à build NVIDIA v1.2.4 para Windows. O launcher seleciona o compilador pelo SHA-256 do runtime oficial. Para NVIDIA, use o catálogo registrado pelo seu Larp NVIDIA.
+**Cache de shaders** prepara o catálogo registrado em sessões anteriores e exibe os resultados da última execução. Os registros ficam em `launcher\offline-cache.log` e `launcher\offline-cache.err.log`. Os compiladores offline incluídos correspondem às builds AMD v1.2.3-amd.2, v1.2.4-amd e v1.3.0-amd e às builds NVIDIA v1.2.4 e v1.3.0 para Windows. O launcher seleciona o compilador pelo SHA-256 do runtime oficial. Para NVIDIA, use o catálogo registrado pelo seu Larp NVIDIA.
 
 Para recompilar só a interface no Windows, execute `build-launcher.ps1`. O argumento `-Output` seleciona o destino. A imagem é incorporada ao executável. O pacote de distribuição traz os scripts, os fontes e os patches dos dois runtimes.
 
@@ -16,7 +16,7 @@ Para recompilar só a interface no Windows, execute `build-launcher.ps1`. O argu
 
 Para uma instalação nova, extraia a pasta Larp do ZIP em um local separado da pasta do jogo. Abra o launcher e acesse **Atualizações → Verificar atualização**. O botão **Instalar pacote FULL** instala a versão compatível com a GPU. Depois, indique a pasta que contém o executável do jogo em **Configurações → Caminhos**.
 
-Em **Atualizações → Versões do projeto**, escolha uma versão e clique em **Instalar versão selecionada**. Em uma instalação existente, o launcher usa o pacote UPDATE correspondente. As opções do jogo e os saves ficam na instalação. O compilador offline incluído é compatível com as versões AMD indicadas neste documento.
+Em **Atualizações → Versões do projeto**, escolha uma versão e clique em **Instalar versão selecionada**. Em uma instalação existente, o launcher usa o pacote UPDATE correspondente. As opções do jogo e os saves ficam na instalação. O compilador offline incluído é compatível com as versões AMD e NVIDIA indicadas neste documento.
 
 ## Configurações e diagnóstico
 

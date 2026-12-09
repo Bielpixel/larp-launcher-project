@@ -1,8 +1,8 @@
-# Larp Launcher Cinema 1.5
+# Larp Launcher Cinema 1.5.2
 
 Launcher Windows para o port LarpCity, com instalação FULL, troca de versão e preparação offline de pipelines AMD e NVIDIA.
 
-**A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD.
+**O launcher é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD.
 
 **NVIDIA em testes · validação pendente.** Na RTX 5060 foi observada a criação de arquivos de cache. O reaproveitamento pelo jogo, o tempo de abertura e o ganho da variante de prioridade normal ainda precisam de confirmação.
 
@@ -20,7 +20,7 @@ A interface Windows é compilada com PowerShell e .NET Framework. Execute:
 .\source\build-launcher.ps1 -Output "$pwd\LarpLauncher.exe"
 ```
 
-O preparador offline reconhece pelos hashes oficiais as builds AMD v1.2.3-amd.2 e v1.2.4-amd e a build Windows NVIDIA v1.2.4. Para recompilar um preparador, extraia o ZIP upstream correspondente, aplique o patch offline na raiz do Rust e execute `cargo build --release -p larp --locked` com as ferramentas listadas em [source/README-launcher.md](source/README-launcher.md).
+O preparador offline reconhece pelos hashes oficiais as builds Windows AMD v1.2.3-amd.2, v1.2.4-amd e v1.3.0-amd, além das builds Windows NVIDIA v1.2.4 e v1.3.0. Para recompilar um preparador, extraia o ZIP upstream correspondente, aplique o patch offline na raiz do Rust e execute `cargo build --release -p larp --locked` com as ferramentas listadas em [source/README-launcher.md](source/README-launcher.md).
 
 O histórico acompanha as versões 1.0 a 1.5, do primeiro executável ao pacote unificado. [Histórico de mudanças](CHANGELOG.md)
 

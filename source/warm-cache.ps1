@@ -17,6 +17,8 @@ try {
         '93F99170C67E48DADA1B1025A0C9976BA0FA09DF072A05520721249E5DE261DF' { 'larp-offline.exe' }
         '1E86AF83101442F787865888B61D1760AF4BE6E50C5B5BE5B301976E854A2C21' { 'larp-offline-v1.2.4-amd.exe' }
         '81C91BD9CB52651537B29D1D1E05B83B15B553514357D7AD21EEED4DB2C8F897' { 'larp-offline-v1.2.4-nvidia.exe' }
+        '31DC46A7A7C46732B7B8BCA0A7E2EFE91008FC9C763ECA566B15E85564D41E4B' { 'larp-offline-v1.3.0-amd.exe' }
+        '486050EC3B81A4688138F298DB549116249FFE67E558EEB55B51638903C4115C' { 'larp-offline-v1.3.0-nvidia.exe' }
         default { throw 'Esta versão do Larp ainda não tem um compilador offline compatível. O jogo pode ser iniciado normalmente.' }
     }
     $runtime = Join-Path $bin $runtimeName

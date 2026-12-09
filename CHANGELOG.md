@@ -1,8 +1,15 @@
 # Histórico do Larp Launcher Cinema
 
-A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.5.1**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
+A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.5.2**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
+
+## 1.5.2 — Preparação offline para o port 1.3.0
+
+- A instalação FULL passa a selecionar v1.3.0-amd em Radeon e v1.3.0 em NVIDIA. O launcher reconhece o SHA-256 de cada runtime e inicia o preparador correspondente. Os preparadores anteriores continuam disponíveis.
+- O botão de parar, a detecção de preparações em andamento e o bloqueio de atualização durante a compilação reconhecem os novos executáveis.
+- Em teste isolado na RX 6700 XT, 32 pipelines reais foram compilados. Uma segunda preparação reaproveitou os 32. A seleção do preparador NVIDIA foi verificada com o runtime oficial. A execução e o desempenho em uma GeForce continuam em testes.
+- O código-base AMD corresponde ao commit `5abf5e339654a07935ed4b27d3a696c1d3f61f0c` do port. O código-base NVIDIA corresponde a `f2d29fea48a920b608c2e750d25ebfe06e0288c2`. A variante NVIDIA experimental usa prioridade normal nos workers offline.
 
 ## 1.5.1 — Detecção de atualizações do port
 

@@ -351,10 +351,15 @@ internal sealed partial class Launcher : Form
     private string externalActivity = "";
     private int externalCachePid;
 
+    private static readonly string[] CacheProcessNames = {
+        "larp-offline", "larp-offline-v1.2.4-amd", "larp-offline-v1.2.4-nvidia",
+        "larp-offline-v1.3.0-amd", "larp-offline-v1.3.0-nvidia"
+    };
+
     private bool IsLocalCacheProcess(Process process)
     {
         string name = process.ProcessName;
-        if (name != "larp-offline" && name != "larp-offline-v1.2.4-amd" && name != "larp-offline-v1.2.4-nvidia") return false;
+        if (Array.IndexOf(CacheProcessNames, name) < 0) return false;
         try { return SameRuntimeFile(process.MainModule.FileName, Path.Combine(root,"bin",name+".exe")); }
         catch (System.ComponentModel.Win32Exception) { return false; }
         catch (InvalidOperationException) { return false; }
@@ -412,9 +417,7 @@ internal sealed partial class Launcher : Form
     private static Process[] CombineActiveProcesses()
     {
         var active = new System.Collections.Generic.List<Process>(Process.GetProcessesByName("larp"));
-        active.AddRange(Process.GetProcessesByName("larp-offline"));
-        active.AddRange(Process.GetProcessesByName("larp-offline-v1.2.4-amd"));
-        active.AddRange(Process.GetProcessesByName("larp-offline-v1.2.4-nvidia"));
+        foreach (string name in CacheProcessNames) active.AddRange(Process.GetProcessesByName(name));
         return active.ToArray();
     }
 
