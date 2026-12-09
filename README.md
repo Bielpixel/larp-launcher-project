@@ -1,0 +1,23 @@
+# Larp Launcher Cinema
+
+Launcher Windows para o port LarpCity, com instalação FULL, troca de versão e preparação offline de pipelines AMD e NVIDIA.
+
+## Instalação
+
+Baixe o ZIP em [Releases](https://github.com/Bielpixel/larp-launcher-cinema/releases). Extraia a pasta **Larp** em um local separado da pasta do jogo. Abra **LarpLauncher.exe** e clique em **Instalar o port**. O launcher escolhe o FULL compatível com a GPU e pede a pasta do jogo quando necessário. Depois, use **Preparar cache** para liberar **Jogar**.
+
+Se o port já estiver instalado, copie o conteúdo da pasta **Larp** do ZIP para a raiz da instalação. Use **Atualizações → Versões do projeto** para selecionar outra versão.
+
+## Compilação e compatibilidade
+
+A interface Windows é compilada com PowerShell e .NET Framework. Execute:
+
+```powershell
+.\source\build-launcher.ps1 -Output "$pwd\LarpLauncher.exe"
+```
+
+O preparador offline reconhece pelos hashes oficiais as builds AMD v1.2.3-amd.2 e v1.2.4-amd e a build Windows NVIDIA v1.2.4. Para recompilar um preparador, extraia o ZIP upstream correspondente, aplique o patch offline na raiz do Rust e execute `cargo build --release -p larp --locked` com as ferramentas listadas em [source/README-launcher.md](source/README-launcher.md).
+
+O changelog descreve o progresso desde a primeira versão. [Histórico de mudanças](CHANGELOG.md)
+
+Os patches do runtime acompanham a licença GPL-3.0-or-later do Larp. Os pacotes disponibilizados contêm o launcher e seus auxiliares. Os arquivos do jogo, saves, logs e caches da instalação são locais. [LarpCity upstream](https://github.com/larpcity/larp)

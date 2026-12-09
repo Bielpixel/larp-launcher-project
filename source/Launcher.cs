@@ -1,0 +1,811 @@
+﻿using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows.Forms;
+
+internal sealed partial class Launcher : Form
+{
+    private readonly string root;
+    private static readonly Color Background = Color.FromArgb(23, 21, 26);
+    private static readonly Color Surface = Color.FromArgb(36, 30, 36);
+    private static readonly Color Muted = Color.FromArgb(191, 187, 205);
+    private static readonly Color Accent = Color.FromArgb(255, 174, 149);
+    private readonly Button play = MakeButton("Jogar", 156, true);
+    private readonly Button prepare = MakeButton("Preparar cache", 170, true);
+    private readonly Button update = MakeButton("Instalar atualização", 195, true);
+    private readonly Button check = MakeButton("Verificar agora", 156, false);
+    private readonly ChoiceField profileChoice = new ChoiceField();
+    private readonly ChoiceField workers = new ChoiceField();
+    private readonly ProgressBar cacheProgress = new ProgressBar();
+    private readonly CheckBox intro = new CheckBox { Text = "Mostrar introdução", AutoSize = true, ForeColor = Muted };
+    private long cacheTotal;
+    private long cachePending = -1, estimateBaseline = -1;
+    private TimeSpan estimateSampleAt, cacheProgressAt;
+    private double pipelinesPerSecond;
+    private readonly Stopwatch cacheClock = new Stopwatch();
+    private Action<int> navigatePage;
+    private SummaryTile dashboardHardware, dashboardCache;
+    private readonly Label status = MakeLabel("", 10, Muted);
+    private readonly Timer timer = new Timer { Interval = 750 };
+    private readonly Timer navigationTimer = new Timer { Interval = 15 };
+    private Process session;
+    private Process updateSession;
+    private DateTime started;
+    private long logOffset;
+    private bool ready;
+    private bool preparing, stoppingPreparation, preparationCancelled;
+    private bool recordingCatalog, catalogRetry;
+    private TimeSpan? catalogWindowAt, catalogCloseAt;
+    private readonly Stopwatch catalogClock = new Stopwatch();
+    private string unfinished = "";
+    private static readonly Regex Timestamp = new Regex(@"^\S+Z", RegexOptions.Compiled);
+    private static readonly Regex Pending = new Regex(@"\(([0-9]+) being made\)", RegexOptions.Compiled);
+    private static readonly Regex Ansi = new Regex(@"\x1b\[[0-9;]*m", RegexOptions.Compiled);
+
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        string root = AppDomain.CurrentDomain.BaseDirectory;
+
+        if ((args.Length == 1 && args[0] == "--check") ||
+            (args.Length == 2 && args[0].StartsWith("--preview", StringComparison.Ordinal)))
+        {
+            using (var window = new Launcher(root, false))
+            {
+                window.CreateControl();
+                if (args.Length == 2)
+                {
+                    window.Show();
+                    if (args[0] == "--preview-logs") window.navigatePage(5);
+                    if (args[0] == "--preview-history") window.navigatePage(7);
+                    if (args[0] == "--preview-updates") window.navigatePage(2);
+                    if (args[0] == "--preview-cache") window.navigatePage(1);
+                    if (args[0] == "--preview-settings") window.navigatePage(3);
+                    if (args[0] == "--preview-system") window.navigatePage(4);
+                    Application.DoEvents();
+                    if (window.hardwareLoad != null)
+                    {
+                        window.hardwareLoad.Wait(3500);
+                        Application.DoEvents();
+                    }
+                    using (var image = new Bitmap(window.ClientSize.Width, window.ClientSize.Height))
+                    {
+                        window.RenderWindow(image);
+                        image.Save(args[1], System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }
+                Environment.ExitCode = args.Length == 2 || window.InstallationError() == null ? 0 : 1;
+            }
+            return;
+        }
+        bool firstInstance;
+        using (var instance = new System.Threading.Mutex(true, @"Local\LarpLauncher.UI", out firstInstance))
+            if (firstInstance) Application.Run(new Launcher(root));
+    }
+
+    private Launcher(string root, bool interactive = true)
+    {
+        this.root = root;
+        this.interactive = interactive;
+        Text = "Larp Launcher";
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        FormBorderStyle = FormBorderStyle.None;
+        DoubleBuffered = true;
+        Padding = new Padding(4);
+        ClientSize = new Size(1160, 660);
+        MinimumSize = new Size(960, 620);
+        Round(this, 14);
+        StartPosition = FormStartPosition.CenterScreen;
+        Font = new Font("Segoe UI", 10);
+        BackColor = Background;
+        BuildInterface();
+        play.Click += delegate { RunPrimaryAction(); };
+        prepare.Click += delegate { if (session != null && (preparing || recordingCatalog)) StopPreparation(); else if (externalCachePid != 0) StopExternalPreparation(); else StartSession(true); };
+        check.Click += delegate { StartUpdate(false); };
+        update.Click += delegate { StartUpdate(true); };
+        timer.Tick += delegate { PollSession(); };
+        FormClosing += delegate(object sender, FormClosingEventArgs e)
+        {
+            if (installing)
+            {
+                e.Cancel = true;
+                status.Text = "Aguarde a operação de atualização terminar.";
+            }
+        };
+        FormClosed += delegate
+        {
+            timer.Dispose();
+            navigationTimer.Dispose();
+            releaseTimer.Dispose();
+            activityTimer.Dispose();
+            if (gameProcess != null) gameProcess.Dispose();
+            if (session != null) session.Dispose();
+        };
+    }
+
+    private static Label MakeLabel(string text, float size, Color color, bool bold = false)
+    {
+        return new Label
+        {
+            Text = text, AutoSize = true, BackColor = Color.Transparent, ForeColor = color,
+            Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular)
+        };
+    }
+
+    private static Button MakeButton(string text, int width, bool primary)
+    {
+        var button = new CinemaButton
+        {
+            Text = text, Width = width, Height = 42, FlatStyle = FlatStyle.Flat,
+            BackColor = primary ? Accent : Surface,
+            ForeColor = primary ? Background : Muted,
+            Font = new Font("Segoe UI Semibold", 10),
+            Cursor = Cursors.Hand, UseVisualStyleBackColor = false,
+            TextAlign = primary ? ContentAlignment.MiddleCenter : ContentAlignment.MiddleLeft,
+            Padding = primary ? Padding.Empty : new Padding(12, 0, 0, 0)
+        };
+        button.FlatAppearance.BorderSize = 0;
+        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(255, 194, 150) : Color.FromArgb(55, 49, 64);
+        Round(button,9);
+        return button;
+    }
+
+    private bool NeedsPortInstallation()
+    {
+        return !File.Exists(Path.Combine(root, "BUILD.txt")) &&
+            !File.Exists(Path.Combine(root, "bin", "larp.exe"));
+    }
+
+    private string InitialCacheMarker()
+    {
+        return Path.Combine(root, "launcher", "initial-cache.pending");
+    }
+
+    private bool NeedsInitialCache()
+    {
+        return File.Exists(InitialCacheMarker());
+    }
+
+    private void RunPrimaryAction()
+    {
+        if (gameProcess != null) { RequestGameClose(); return; }
+        if (NeedsPortInstallation() || File.Exists(Path.Combine(root, ".larp-update", "journal.json")))
+        {
+            navigatePage(2);
+            StartUpdate(true);
+            return;
+        }
+        DetectGameFolder();
+        if (InstallationError() != null) { OpenConfigGroup("Caminhos"); return; }
+        if (NeedsInitialCache())
+        {
+            navigatePage(1);
+            if (cacheCompatible) StartSession(true);
+            else CheckCacheReadiness(startAfterCheck: true);
+            return;
+        }
+        StartSession(false);
+    }
+
+    private bool DetectGameFolder()
+    {
+        try
+        {
+            string saved = ReadGameFolder();
+            if (File.Exists(Path.Combine(saved, "game_scarlett_master.exe")) && saved.Length != 0)
+                return true;
+            string directory = Path.GetFullPath(root);
+            DirectoryInfo parent = Directory.GetParent(directory.TrimEnd(Path.DirectorySeparatorChar));
+            string nearby = parent != null && parent.Parent != null ? parent.FullName : directory;
+            var matches = FindGameFolders(nearby, 3, 1024);
+            if (matches.Count != 1) return false;
+            ConfigEditor.WriteAtomically(Path.Combine(root,"game-dir.txt"),matches[0] + Environment.NewLine);
+            return true;
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+        catch (ArgumentException) { return false; }
+    }
+
+    private static System.Collections.Generic.List<string> FindGameOnLocalDrives()
+    {
+        var drives = new System.Collections.Generic.List<string>();
+        foreach (DriveInfo drive in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (drive.IsReady && (drive.DriveType == DriveType.Fixed || drive.DriveType == DriveType.Removable))
+                    drives.Add(drive.RootDirectory.FullName);
+            }
+            catch (IOException) {}
+            catch (UnauthorizedAccessException) {}
+        }
+        var matches = new System.Collections.Generic.List<string>();
+        foreach (string name in new[] { "GTA6.Xbox.v1.0.2.1-CYBERLEEK", "GTA6.Xbox.v1.0.2.1" })
+        {
+            foreach (string drive in drives)
+            {
+                foreach (string folder in FindNamedFolders(drive, name))
+                {
+                    foreach (string game in FindGameFolders(folder, 3, 1024))
+                    {
+                        if (!matches.Exists(path => string.Equals(path,game,StringComparison.OrdinalIgnoreCase)))
+                            matches.Add(game);
+                        if (matches.Count >= 2) return matches;
+                    }
+                }
+            }
+            if (matches.Count != 0) return matches;
+        }
+        foreach (string drive in drives)
+        {
+            matches.AddRange(FindGameFolders(drive, int.MaxValue, int.MaxValue));
+            if (matches.Count >= 2) break;
+        }
+        return matches;
+    }
+
+    private static System.Collections.Generic.IEnumerable<string> FindNamedFolders(string drive, string name)
+    {
+        var queue = new System.Collections.Generic.Queue<Tuple<string,int>>();
+        queue.Enqueue(Tuple.Create(drive,0));
+        int inspected = 0;
+        while (queue.Count > 0 && inspected++ < 4096)
+        {
+            var entry = queue.Dequeue();
+            if (string.Equals(Path.GetFileName(entry.Item1),name,StringComparison.OrdinalIgnoreCase))
+            {
+                yield return entry.Item1;
+                continue;
+            }
+            if (entry.Item2 >= 4) continue;
+            foreach (string child in SearchableGameDirectories(entry.Item1))
+            {
+                if (queue.Count + inspected >= 4096) break;
+                queue.Enqueue(Tuple.Create(child,entry.Item2+1));
+            }
+        }
+    }
+
+    private static string[] SearchableGameDirectories(string directory)
+    {
+        try
+        {
+            var list = new System.Collections.Generic.List<string>();
+            foreach (var child in new DirectoryInfo(directory).EnumerateDirectories())
+            {
+                if ((child.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
+                if (child.Name == ".larp-update" || child.Name == "$RECYCLE.BIN") continue;
+                list.Add(child.FullName);
+            }
+            return list.ToArray();
+        }
+        catch (IOException) { return new string[0]; }
+        catch (UnauthorizedAccessException) { return new string[0]; }
+    }
+
+    private static System.Collections.Generic.List<string> FindGameFolders(string directory, int depth, int limit)
+    {
+        var queue = new System.Collections.Generic.Queue<Tuple<string,int>>();
+        var matches = new System.Collections.Generic.List<string>();
+        queue.Enqueue(Tuple.Create(directory, 0));
+        int inspected = 0;
+        while (queue.Count != 0 && inspected++ < limit)
+        {
+            var item = queue.Dequeue();
+            if (File.Exists(Path.Combine(item.Item1,"game_scarlett_master.exe")))
+                matches.Add(item.Item1);
+            if (matches.Count == 2) break;
+            if (item.Item2 >= depth) continue;
+            foreach (string child in SearchableGameDirectories(item.Item1))
+            {
+                if (queue.Count + inspected >= limit) break;
+                queue.Enqueue(Tuple.Create(child,item.Item2+1));
+            }
+        }
+        return matches;
+    }
+
+    private string InstallationError()
+    {
+        if (!File.Exists(Path.Combine(root, "series-s.cmd")) ||
+            !File.Exists(Path.Combine(root, "bin", "launch.ps1")) ||
+            !File.Exists(Path.Combine(root, "bin", "larp.exe")))
+            return "A instalação do Larp não foi encontrada.";
+        try {
+            string game = ReadGameFolder();
+            if (game.Length == 0 || !File.Exists(Path.Combine(game, "game_scarlett_master.exe")))
+                return "Escolha a pasta do jogo em Configurações > Caminhos.";
+        }
+        catch (Exception error) {
+            if (!(error is IOException || error is UnauthorizedAccessException || error is ArgumentException)) throw;
+            return "Não foi possível ler a pasta do jogo. Confira Configurações > Caminhos.";
+        }
+        return null;
+    }
+
+    private static string PowerShellPath()
+    {
+        return Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+    }
+
+    private static Process StartPowerShell(ProcessStartInfo info)
+    {
+        // A launcher opened from pwsh can inherit only PowerShell 7 modules.
+        string nativeModules = Path.Combine(Path.GetDirectoryName(info.FileName), "Modules");
+        string inherited = info.EnvironmentVariables["PSModulePath"];
+        if (!string.IsNullOrEmpty(inherited))
+            info.EnvironmentVariables["PSModulePath"] = nativeModules + Path.PathSeparator + inherited;
+        return Process.Start(info);
+    }
+
+    private readonly Timer activityTimer = new Timer { Interval = 3000 };
+    private string externalActivity = "";
+    private int externalCachePid;
+
+    private bool IsLocalCacheProcess(Process process)
+    {
+        string name = process.ProcessName;
+        if (name != "larp-offline" && name != "larp-offline-v1.2.4-amd" && name != "larp-offline-v1.2.4-nvidia") return false;
+        try { return SameRuntimeFile(process.MainModule.FileName, Path.Combine(root,"bin",name+".exe")); }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (IOException) { return false; }
+    }
+
+    private void StopExternalPreparation()
+    {
+        try {
+            using (var process = Process.GetProcessById(externalCachePid)) {
+                var handle = process.Handle;
+                if (IsLocalCacheProcess(process)) {
+                    process.Kill();
+                    status.Text = "Preparação interrompida. Os pontos de retomada já gravados foram mantidos.";
+                }
+            }
+        } catch (ArgumentException) {}
+        catch (InvalidOperationException) {}
+        catch (System.ComponentModel.Win32Exception ex) { status.Text = ex.Message; }
+        DetectExternalSession();
+    }
+
+    private void DetectExternalSession()
+    {
+        TrackGame();
+        if (session != null || installing) return;
+        string activity = "";
+        externalCachePid = 0;
+        var processes = CombineActiveProcesses();
+        try
+        {
+            foreach (var process in processes) {
+                if (IsLocalCacheProcess(process)) externalCachePid = process.Id;
+                activity = process.ProcessName.Equals("larp", StringComparison.OrdinalIgnoreCase)
+                    ? "O jogo está em execução." : "A preparação do cache está em execução.";
+            }
+        }
+        finally { foreach (var process in processes) process.Dispose(); }
+        if (externalActivity == activity) { RefreshPrepareButton(); return; }
+        string previous = externalActivity;
+        externalActivity = activity;
+        if (activity.Length > 0) status.Text = activity;
+        else if (status.Text == previous) status.Text = InstallationError() ?? "Pronto para jogar.";
+        SetActionsEnabled(activity.Length == 0);
+    }
+
+    private void SetActionsEnabled(bool enabled)
+    {
+        profileChoice.Enabled = intro.Enabled = workers.Enabled = enabled;
+        UpdatePlayButton();
+        RefreshPrepareButton();
+        RefreshReleaseView();
+    }
+
+    private static Process[] CombineActiveProcesses()
+    {
+        var active = new System.Collections.Generic.List<Process>(Process.GetProcessesByName("larp"));
+        active.AddRange(Process.GetProcessesByName("larp-offline"));
+        active.AddRange(Process.GetProcessesByName("larp-offline-v1.2.4-amd"));
+        active.AddRange(Process.GetProcessesByName("larp-offline-v1.2.4-nvidia"));
+        return active.ToArray();
+    }
+
+    private void StartSession(bool cacheOnly, bool captureCatalog = false, bool retry = false)
+    {
+        if (session != null || installing) return;
+        if (cacheOnly && !cacheCompatible) { CheckCacheReadiness(); return; }
+        if (File.Exists(Path.Combine(root, ".larp-update", "journal.json")))
+        {
+            status.Text = "Abra Atualizações e clique em Recuperar instalação.";
+            return;
+        }
+        string error = InstallationError();
+        if (error != null)
+        {
+            status.Text = error;
+            return;
+        }
+
+        Process[] existing = CombineActiveProcesses();
+        try
+        {
+            if (existing.Length > 0)
+            {
+                status.Text = "Já existe uma sessão do Larp aberta. Feche-a antes de iniciar outra.";
+                return;
+            }
+        }
+        finally
+        {
+            foreach (Process process in existing) process.Dispose();
+        }
+
+        try
+        {
+            // Use the same switches as the installed CMD launchers without their console pause.
+            bool seriesX = profileChoice.SelectedIndex == 1;
+            string script = cacheOnly
+                ? Path.Combine(root, "launcher", "warm-cache.ps1")
+                : seriesX ? Path.Combine(root, "launcher", "launch-series-x.ps1")
+                : Path.Combine(root, "bin", "launch.ps1");
+            string arguments = cacheOnly || seriesX ? " -LarpRoot \"" + root.TrimEnd('\\') + "\"" : " -SeriesS";
+            if (!cacheOnly && !captureCatalog && intro.Checked) arguments += " -Intro";
+            if (cacheOnly && workers.SelectedIndex > 0) arguments += " -Workers " + workers.SelectedItem;
+            forcedSession = false;
+            preparationCancelled = false;
+            started = DateTime.UtcNow;
+            session = StartPowerShell(new ProcessStartInfo(PowerShellPath(),
+                "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\"" + arguments)
+            {
+                WorkingDirectory = root,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            logOffset = 0;
+            unfinished = "";
+            ready = false;
+            preparing = cacheOnly;
+            recordingCatalog = captureCatalog;
+            catalogRetry = retry;
+            if (captureCatalog)
+            {
+                catalogWindowAt = catalogCloseAt = null;
+                catalogClock.Restart();
+            }
+            if (preparing)
+            {
+                cacheProgress.Visible = true;
+                cacheTotal = 0;
+                cachePending = estimateBaseline = -1;
+                estimateSampleAt = cacheProgressAt = TimeSpan.Zero;
+                pipelinesPerSecond = 0;
+                cacheClock.Restart();
+                cacheEstimate.Text = "Tempo restante · medindo o ritmo…";
+                cacheProgress.Value = 0;
+                cacheProgress.Style = ProgressBarStyle.Marquee;
+            }
+            SetActionsEnabled(false);
+            status.Text = cacheOnly
+                ? "Carregando o catálogo de pipelines. O jogo permanece fechado."
+                : captureCatalog ? "Primeira preparação: abrindo o jogo para registrar os pipelines…" : "Iniciando o Larp...";
+            timer.Start();
+        }
+        catch (Exception ex)
+        {
+            status.Text = "Falha ao iniciar o Larp. " + ex.Message;
+        }
+    }
+
+    private void RefreshPrepareButton()
+    {
+        bool active = (session != null && (preparing || recordingCatalog)) || externalCachePid != 0;
+        prepare.Text = stoppingPreparation ? "Parando…" : active ? "Parar preparação" : "Preparar cache";
+        prepare.Enabled = active ? !stoppingPreparation : cacheCompatible && session == null &&
+            !installing && externalActivity.Length == 0;
+    }
+
+    private async void StopPreparation()
+    {
+        Process target = session;
+        if (target == null || (!preparing && !recordingCatalog) || stoppingPreparation || target.HasExited) return;
+        stoppingPreparation = true;
+        RefreshPrepareButton();
+        status.Text = "Interrompendo a preparação…";
+        try
+        {
+            int result = await System.Threading.Tasks.Task.Run(() =>
+            {
+                if (target.HasExited) return 0;
+                using (var stop = Process.Start(new ProcessStartInfo(
+                    Path.Combine(Environment.SystemDirectory, "taskkill.exe"), "/PID " + target.Id + " /T /F") {
+                        UseShellExecute = false, CreateNoWindow = true
+                    }))
+                {
+                    stop.WaitForExit();
+                    return stop.ExitCode;
+                }
+            });
+            preparationCancelled = result == 0;
+            if (!IsDisposed && result != 0)
+                status.Text = "Não foi possível interromper a preparação.";
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed) status.Text = "Falha ao parar a preparação. " + ex.Message;
+        }
+        finally
+        {
+            stoppingPreparation = false;
+            if (!IsDisposed) RefreshPrepareButton();
+        }
+    }
+
+    private bool HasRecordedCatalog()
+    {
+        try
+        {
+            string folder = FindCacheFolder();
+            if (string.Equals(folder, Path.Combine(root,"cache"), StringComparison.OrdinalIgnoreCase))
+                folder = Path.Combine(folder,"pipelines");
+            foreach (string name in new[] { "created-pipelines.bin", "created-shaders.bin" })
+            {
+                var file = new FileInfo(Path.Combine(folder,name));
+                if (!file.Exists || file.Length <= 64) return false;
+            }
+            return true;
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    private void PollCatalogCapture()
+    {
+        if (!recordingCatalog || stoppingPreparation || session.HasExited) return;
+        TimeSpan now = catalogClock.Elapsed;
+        if (gameProcess != null && !gameProcess.HasExited)
+        {
+            try
+            {
+                gameProcess.Refresh();
+                if (!catalogWindowAt.HasValue && gameProcess.MainWindowHandle != IntPtr.Zero)
+                    catalogWindowAt = now;
+                if (catalogWindowAt.HasValue && now - catalogWindowAt.Value >= TimeSpan.FromSeconds(10))
+                {
+                    if (!catalogCloseAt.HasValue && !HasRecordedCatalog())
+                    {
+                        status.Text = "Aguardando o jogo gravar os pipelines. Se estiver no menu, entre na partida.";
+                        return;
+                    }
+                    if (!catalogCloseAt.HasValue)
+                    {
+                        catalogCloseAt = now;
+                        gameProcess.CloseMainWindow();
+                        status.Text = "Fechando o jogo para preparar o cache…";
+                    }
+                    else if (now - catalogCloseAt.Value >= TimeSpan.FromSeconds(5))
+                        gameProcess.Kill();
+                }
+            }
+            catch (InvalidOperationException) {}
+            catch (System.ComponentModel.Win32Exception ex) { status.Text = "Falha ao encerrar o jogo: " + ex.Message; }
+        }
+        if (!catalogWindowAt.HasValue && now >= TimeSpan.FromMinutes(2))
+            StopPreparation();
+    }
+
+    private void UpdateCacheEstimate()
+    {
+        if (ready || cachePending < 0) return;
+        TimeSpan now = cacheClock.Elapsed;
+        if (cachePending == 0)
+        {
+            cacheEstimate.Text = "Finalizando e salvando o cache…";
+            return;
+        }
+        if (estimateBaseline < 0 || cachePending > estimateBaseline)
+        {
+            estimateBaseline = cachePending;
+            estimateSampleAt = cacheProgressAt = now;
+            pipelinesPerSecond = 0;
+        }
+        double elapsed = (now - estimateSampleAt).TotalSeconds;
+        if (elapsed >= 10 && cachePending < estimateBaseline)
+        {
+            double rate = (estimateBaseline - cachePending) / elapsed;
+            pipelinesPerSecond = pipelinesPerSecond == 0 ? rate : pipelinesPerSecond * .65 + rate * .35;
+            estimateBaseline = cachePending;
+            estimateSampleAt = cacheProgressAt = now;
+        }
+        if ((now - cacheProgressAt).TotalSeconds >= 30)
+            cacheEstimate.Text = "Tempo restante · aguardando avanço na fila…";
+        else if (pipelinesPerSecond > 0)
+            cacheEstimate.Text = "Tempo restante estimado · " + FormatCacheDuration(cachePending / pipelinesPerSecond);
+        else
+            cacheEstimate.Text = "Tempo restante · medindo o ritmo…";
+    }
+
+    private static string FormatCacheDuration(double seconds)
+    {
+        if (seconds < 60) return "menos de 1 min";
+        double minutes = Math.Ceiling(seconds / 60);
+        if (minutes < 60) return minutes.ToString("0") + " min";
+        return Math.Floor(minutes / 60).ToString("0") + " h " + (minutes % 60).ToString("00") + " min";
+    }
+
+    private void PollSession()
+    {
+        if (recordingCatalog) PollCatalogCapture();
+        else ReadNewLog();
+        if (preparing && !stoppingPreparation) UpdateCacheEstimate();
+        if (stoppingPreparation || !session.HasExited) return;
+        ReadNewLog();
+        timer.Stop();
+        int exit = session.ExitCode;
+        session.Dispose();
+        session = null;
+        if (recordingCatalog)
+        {
+            recordingCatalog = false;
+            catalogClock.Stop();
+            TrackGame();
+            SetActionsEnabled(true);
+            if (preparationCancelled)
+                status.Text = "Registro de pipelines interrompido.";
+            else if (HasRecordedCatalog())
+                StartSession(true, retry: true);
+            else
+                status.Text = "O jogo fechou antes de registrar os pipelines. Consulte logs\\play.log.";
+            return;
+        }
+        SetActionsEnabled(true);
+
+        if (preparing)
+        {
+            if (exit == 0 && ready && NeedsInitialCache())
+            {
+                try { File.Delete(InitialCacheMarker()); }
+                catch (IOException ex) { status.Text = "Cache preparado. Não foi possível registrar a conclusão: " + ex.Message; }
+                catch (UnauthorizedAccessException ex) { status.Text = "Cache preparado. Não foi possível registrar a conclusão: " + ex.Message; }
+                UpdatePlayButton();
+            }
+            cacheClock.Stop();
+            cacheEstimate.Text = exit == 0 && ready
+                ? "Preparação concluída em " + FormatCacheDuration(cacheClock.Elapsed.TotalSeconds)
+                : "";
+            cacheProgress.Style = ProgressBarStyle.Continuous;
+            RefreshDashboard();
+            if (preparationCancelled && !ready)
+            {
+                cacheProgress.Visible = false;
+                status.Text = "Preparação interrompida. Os pontos de retomada já gravados foram mantidos.";
+                return;
+            }
+            if (exit != 0 || !ready)
+            {
+                string errorPath = Path.Combine(root, "launcher", "offline-cache.err.log");
+                var lines = File.Exists(errorPath) ? File.ReadAllLines(errorPath) : new string[0];
+                if (Array.Exists(lines, line => line.Contains("No usable recorded pipelines")))
+                {
+                    cacheProgress.Visible = false;
+                    if (!catalogRetry) StartSession(false, captureCatalog: true);
+                    else status.Text = "O catálogo gravado ainda não tem pipelines utilizáveis. Entre na partida e tente novamente.";
+                    return;
+                }
+                string last = Array.FindLast(lines, line => line.StartsWith("ERRO|"));
+                status.Text = last == null
+                    ? "A preparação falhou. Consulte launcher\\offline-cache.err.log."
+                    : last.Substring(5);
+            }
+            return;
+        }
+
+        // launch.ps1 merges stderr into play.log and removes play.log.err at exit.
+        if (!ready)
+        {
+            logOffset = 0;
+            unfinished = "";
+            ReadLog(Path.Combine(root, "logs", "play.log"));
+        }
+
+        if (forcedSession) { forcedSession = false; status.Text = "Sessão encerrada pelo launcher."; }
+        else if (exit != 0)
+            status.Text = "O Larp encerrou com erro (" + exit + "). Consulte logs\\play.log.";
+        else
+            status.Text = "Sessão do " + profileChoice.SelectedItem + " encerrada.";
+    }
+
+    private void ReadNewLog()
+    {
+        ReadLog(preparing
+            ? Path.Combine(root, "launcher", "offline-cache.log")
+            : Path.Combine(root, "logs", "play.log.err"));
+    }
+
+    private void ReadLog(string path)
+    {
+        if (ready || !File.Exists(path)) return;
+        try
+        {
+            if (File.GetLastWriteTimeUtc(path) < started) return;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var reader = new StreamReader(stream))
+            {
+                if (stream.Length < logOffset)
+                {
+                    logOffset = 0;
+                    unfinished = "";
+                }
+                stream.Position = logOffset;
+                string pendingText = unfinished + reader.ReadToEnd();
+                logOffset = stream.Position;
+                string[] lines = pendingText.Split('\n');
+                unfinished = lines[lines.Length - 1];
+                for (int i = 0; i < lines.Length - 1 && !ready; i++)
+                    ReadLine(Ansi.Replace(lines[i], ""));
+            }
+        }
+        catch (IOException)
+        {
+            // The runtime can replace or merge its log while the launcher polls.
+        }
+    }
+
+    private void ReadLine(string line)
+    {
+        if (preparing)
+        {
+            string[] parts = line.Trim().Split(' ');
+            if (parts[0] == "offline-queued" && parts.Length == 4)
+            {
+                long baseCount, variants;
+                if (long.TryParse(parts[1], out baseCount) && long.TryParse(parts[2], out variants))
+                    cacheTotal = baseCount + variants;
+                status.Text = parts[1] + " pipelines registrados · " + parts[3] + " sem shader arquivado.";
+            }
+            if (parts[0] == "offline-pending" && parts.Length == 2)
+            {
+                long pending;
+                if (cacheTotal > 0 && long.TryParse(parts[1], out pending))
+                {
+                    cachePending = pending;
+                    cacheProgress.Style = ProgressBarStyle.Continuous;
+                    cacheProgress.Value = (int)Math.Max(0, Math.Min(1000, 1000.0 * (cacheTotal - pending) / cacheTotal));
+                }
+                status.Text = "Pipelines pendentes: " + parts[1] + ".";
+            }
+            if (parts[0] == "offline-done" && parts.Length == 6)
+            {
+                ready = true;
+                cacheProgress.Style = ProgressBarStyle.Continuous;
+                cacheProgress.Value = 1000;
+                status.Text = parts[1] + " processados · " + parts[2] + " novos · " +
+                    parts[3] + " reaproveitados · " + parts[4] + " sem shader · " + parts[5] + " sem resultado.";
+            }
+            return;
+        }
+        DateTime stamp;
+        Match timestamp = Timestamp.Match(line);
+        if (!timestamp.Success || !DateTime.TryParse(timestamp.Value, out stamp) ||
+            stamp.ToUniversalTime() < started) return;
+
+        if (line.Contains("pipelines: every queued one is made, the title gets its input"))
+        {
+            ready = true;
+            status.Text = "A fila inicial de pipelines terminou. O jogo está pronto para receber comandos.";
+            return;
+        }
+
+        Match count = Pending.Match(line);
+        if (count.Success)
+            status.Text = "Pipelines iniciais pendentes: " + count.Groups[1].Value +
+                ". Aguarde a liberação dos controles na janela do jogo.";
+    }
+}

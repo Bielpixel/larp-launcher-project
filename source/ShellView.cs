@@ -1,0 +1,383 @@
+﻿using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Windows.Forms;
+
+internal sealed partial class Launcher
+{
+    private readonly bool interactive;
+    private static readonly Color Rail = Color.FromArgb(26, 23, 28);
+    private static readonly Color Line = Color.FromArgb(67, 54, 63);
+    private static readonly Color Mint = Color.FromArgb(144, 220, 193);
+    private static readonly Color Paper = Color.FromArgb(251, 246, 242);
+    private readonly string[] pageNames = { "Biblioteca", "Cache de shaders", "Atualizações", "Configurações", "Sistema e logs", "Prévia dos logs", "Atividade desta sessão", "Histórico de atualizações", "Versões do projeto" };
+    private readonly Label pageTitle = MakeLabel("", 22, Paper, true);
+    private SummaryTile versionTile;
+    private readonly Button releaseChip = MakeButton("Atualizações", 195, false);
+    private readonly CheckBox autoCheck = new CheckBox { Text = "Verificar ao abrir o launcher", AutoSize = true, ForeColor = Muted };
+    private Button notes;
+    private Label releaseHeadline, releaseDetail, releaseMeta, cacheSummary, cacheHistory, packageInfo;
+    private Artwork cover;
+    private NavButton updateNav;
+
+    private sealed class CanvasPanel : Panel
+    {
+        internal CanvasPanel() { DoubleBuffered = true; ResizeRedraw = true; }
+    }
+
+    private static void DrawLineOfText(Graphics g, string text, Font f, Color color, Rectangle area, bool center = false)
+    {
+        TextRenderer.DrawText(g, text, f, area, color, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding |
+            TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
+            (center ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left));
+    }
+
+    private static void DrawGlyph(Graphics g, string glyph, float size, Color color, Rectangle area)
+    {
+        using (var font = new Font("Segoe MDL2 Assets", size))
+            DrawLineOfText(g, glyph, font, color, area, true);
+    }
+
+    private sealed class NavButton : Button
+    {
+        internal bool Current, HasAlert;
+        internal NavButton(string title)
+        {
+            Text = title;
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            BackColor = Rail;
+            ForeColor = Muted;
+            Font = new Font("Segoe UI Semibold", 10);
+            Cursor = Cursors.Hand;
+            DoubleBuffered = true;
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            bool over = ClientRectangle.Contains(PointToClient(Cursor.Position));
+            RoundedFill(this, e.Graphics, Current ? Color.FromArgb(60, 44, 51) : over ? Surface : Rail, 10);
+            if (Current) using (var b = new SolidBrush(Accent))
+                e.Graphics.FillRectangle(b, Width / 2 - 12, Height - 3, 24, 2);
+            Color ink = Current ? Accent : over ? Paper : Muted;
+            DrawLineOfText(e.Graphics, Text, Font, ink, ClientRectangle, true);
+            if (HasAlert) using (var b = new SolidBrush(Accent)) e.Graphics.FillEllipse(b, Width - 16, Height / 2 - 3, 6, 6);
+            if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -2, -2), Paper, Rail);
+        }
+    }
+
+    private sealed class SummaryTile : Button
+    {
+        private readonly string title, icon;
+        private string value = "", detail = "";
+        internal SummaryTile(string title, string icon)
+        {
+            this.title = title; this.icon = icon;
+            Text = title; AccessibleName = title;
+            Dock = DockStyle.Fill; BackColor = Surface; Cursor = Cursors.Hand;
+            FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0;
+            DoubleBuffered = true;
+        }
+        internal void SetSummary(string value, string detail)
+        {
+            this.value = value; this.detail = detail;
+            AccessibleDescription = value + ". " + detail;
+            Invalidate();
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            bool over = ClientRectangle.Contains(PointToClient(Cursor.Position));
+            RoundedFill(this, e.Graphics, over ? Color.FromArgb(47, 36, 45) : Surface, 12);
+            const int left = 16;
+            int mid = Height / 2;
+            DrawGlyph(e.Graphics, icon, 11, Accent, new Rectangle(left - 1, 9, 20, 23));
+            using (var label = new Font("Segoe UI Semibold", 9))
+                DrawLineOfText(e.Graphics, title, label, Muted, new Rectangle(left + 26, 8, Width - 77, 24));
+            DrawGlyph(e.Graphics, "\uE76C", 9, Muted, new Rectangle(Width - 33, 8, 22, 24));
+            using (var font = new Font("Segoe UI Semibold", 14))
+                DrawLineOfText(e.Graphics, value, font, Paper, new Rectangle(left, mid - 10, Width - left * 2, 27));
+            using (var font = new Font("Segoe UI", 9))
+                DrawLineOfText(e.Graphics, detail, font, Muted, new Rectangle(left, mid + 18, Width - left * 2, 20));
+            if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -3, -3), Paper, Surface);
+        }
+    }
+
+    private sealed class Artwork : Panel
+    {
+        private readonly Bitmap art;
+        private Bitmap backdrop;
+        internal string Section;
+        internal int ChoiceHeight;
+        internal int TitleTop { get { return Math.Max(16,(Height-220-ChoiceHeight)/2); } }
+        internal Artwork()
+        {
+            DoubleBuffered = true; ResizeRedraw = true; AccessibleName = "Grand Theft Auto VI";
+            using (var stream = typeof(Launcher).Assembly.GetManifestResourceStream("Larp.Coast.jpg"))
+            using (var image = Image.FromStream(stream)) art = new Bitmap(image);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            if (Width < 1 || Height < 1) return;
+            if (backdrop == null || backdrop.Size != ClientSize) {
+                if(backdrop!=null) backdrop.Dispose();
+                backdrop=new Bitmap(Width,Height);
+                float scale=Math.Max(Width/(float)art.Width, Height/(float)art.Height);
+                float w=art.Width*scale,h=art.Height*scale;
+                using(var painter=Graphics.FromImage(backdrop))
+                using(var fade=new LinearGradientBrush(ClientRectangle,Color.FromArgb(152,19,12,23),Color.FromArgb(0,19,12,23),0f)) {
+                    painter.InterpolationMode=InterpolationMode.HighQualityBilinear;
+                    painter.DrawImage(art,(Width-w)*.55f,(Height-h)*.52f,w,h);
+                    painter.FillRectangle(fade,ClientRectangle);
+                }
+            }
+            g.DrawImageUnscaled(backdrop,0,0);
+            int left = 36;
+            int anchor = Section == null ? TitleTop : 10;
+            using (var face = new Font("Segoe UI Black", Section == null ? 54 : 23, FontStyle.Bold))
+            using (var eyebrow = new Font("Consolas", 9))
+            {
+                DrawLineOfText(g, Section == null ? "BIBLIOTECA   /   WINDOWS" : "LARP CITY   /   WINDOWS", eyebrow, Paper,
+                    new Rectangle(left, anchor, Width - 60, 22));
+                DrawLineOfText(g, Section ?? "Grand Theft", face, Paper, new Rectangle(left, anchor + 23, Width - 60, Section == null ? 75 : 49));
+                if (Section == null) DrawLineOfText(g, "Auto VI", face, Paper, new Rectangle(left, anchor + 88, Width - 60, 75));
+            }
+        }
+        protected override void Dispose(bool disposing) { if (disposing) { art.Dispose(); if(backdrop!=null)backdrop.Dispose(); } base.Dispose(disposing); }
+    }
+
+    private void BuildInterface()
+    {
+        var frame = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = Padding.Empty };
+        Controls.Add(frame);
+        frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        frame.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+        frame.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        frame.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        var header = new CanvasPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Rail };
+        frame.Controls.Add(header, 0, 0);
+        EnableDrag(header);
+        var brand = MakeLabel("◢ LARP", 18, Accent, true);
+        brand.Location = new Point(29, 12); header.Controls.Add(brand); EnableDrag(brand);
+
+        int[] destinations = { 0, 3, 4, 7 };
+        string[] titles = { "Biblioteca", "Configurações", "Sistema e logs", "Atualizações" };
+        var nav = new NavButton[titles.Length];
+        int x = 153;
+        for (int i = 0; i < nav.Length; i++)
+        {
+            int target = destinations[i];
+            nav[i] = new NavButton(titles[i]); nav[i].SetBounds(x, 9, i == 0 ? 100 : 123, 38);
+            nav[i].Click += delegate { navigatePage(target); }; header.Controls.Add(nav[i]); Round(nav[i], 10); x += nav[i].Width + 4;
+        }
+        updateNav = nav[3];
+        releaseChip.TextAlign = ContentAlignment.MiddleCenter; releaseChip.Padding = Padding.Empty;
+        releaseChip.Font = new Font("Segoe UI Semibold", 9);
+        releaseChip.Click += delegate { navigatePage(2); }; header.Controls.Add(releaseChip);
+        var minimize = HeaderButton(header, "−", "Minimizar", delegate { WindowState = FormWindowState.Minimized; });
+        var maximize = HeaderButton(header, "□", "Maximizar ou restaurar", ToggleMaximize);
+        var close = HeaderButton(header, "×", "Fechar launcher", Close);
+        Action placeHeader = delegate {
+            int right = header.ClientSize.Width - 8;
+            close.SetBounds(right - 40, 9, 40, 38); maximize.SetBounds(right - 83, 9, 39, 38); minimize.SetBounds(right - 126, 9, 39, 38);
+            releaseChip.SetBounds(right - 323, 12, 185, 32);
+            releaseChip.Visible = releaseChip.Left > nav[3].Right + 5;
+        };
+        header.Resize += delegate { placeHeader(); }; placeHeader();
+
+        var host = new CanvasPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        frame.Controls.Add(host, 0, 1);
+        var footer = new Panel { Dock = DockStyle.Fill, BackColor = Rail, Margin = Padding.Empty, Padding = new Padding(26,4,16,4) };
+        frame.Controls.Add(footer, 0, 2);
+        status.AutoSize = false; status.Dock = DockStyle.Fill; status.TextAlign = ContentAlignment.MiddleLeft;
+        status.Font = new Font("Segoe UI", 9);
+        footer.Controls.Add(status);
+        elapsedLabel = MakeLabel("", 9, Mint);
+        elapsedLabel.AutoSize = false;
+        elapsedLabel.Width = 185;
+        elapsedLabel.Dock = DockStyle.Right;
+        elapsedLabel.TextAlign = ContentAlignment.MiddleRight;
+        footer.Controls.Add(elapsedLabel);
+        var activity = MakeButton("Atividade   ↗", 115, false);
+        activity.TextAlign = ContentAlignment.MiddleCenter; activity.Dock = DockStyle.Right; activity.Click += delegate { navigatePage(6); }; footer.Controls.Add(activity);
+        status.TextChanged += delegate { RecordActivity(status.Text); };
+        status.Text = InstallationError() ?? "Pronto para jogar.";
+
+        editor = new ConfigEditor(this);
+        var pages = new Control[] { BuildHome(), BuildCachePage(), BuildReleasePage(), editor, BuildSystemPanel(),
+            BuildLogPage(), BuildActivityPage(), BuildHistoryPage(false), BuildHistoryPage(true) };
+        var deck = new CanvasPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        var banner = new Artwork { Section = "Biblioteca", Dock = DockStyle.Top, Height = 96 };
+        Round(banner, 12);
+        var tabs = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 45, Padding = new Padding(26,2,0,0), WrapContents = false };
+        host.Controls.Add(deck); host.Controls.Add(tabs); host.Controls.Add(banner);
+        foreach (Control page in pages) { page.Visible = false; page.Dock = DockStyle.None; deck.Controls.Add(page); }
+        int active = -1; var motion = new Stopwatch();
+        Action place = delegate {
+            if (active < 0) return;
+            int pad = active == 0 ? 0 : 26, top = active == 0 ? 0 : 8;
+            pages[active].SetBounds(pad, top, Math.Max(1, deck.Width - pad*2), Math.Max(1,deck.Height-top*2));
+        };
+        deck.Resize += delegate { place(); };
+        navigationTimer.Tick += delegate {
+            double rest = Math.Pow(1 - Math.Min(1, motion.Elapsed.TotalMilliseconds / 175), 3);
+            pages[active].Left = (active == 0 ? 0 : 26) + (int)Math.Round(12 * rest);
+            if (rest == 0) navigationTimer.Stop();
+        };
+        navigatePage = page =>
+        {
+            if (active == page) return;
+            bool animate = interactive && active >= 0 && SystemInformation.IsMenuAnimationEnabled;
+            navigationTimer.Stop();
+            if (active >= 0) pages[active].Hide();
+            active = page;
+            banner.Visible = page != 0; banner.Section = pageNames[page]; banner.Invalidate();
+            pageTitle.Text = pageNames[page];
+            bool sys = page == 4 || page == 5 || page == 6;
+            bool releases = page == 2 || page == 7 || page == 8;
+            tabs.SuspendLayout();
+            while(tabs.Controls.Count > 0) tabs.Controls[0].Dispose();
+            tabs.Visible = sys || releases;
+            if (tabs.Visible) {
+                var ids = sys ? new[]{4,5,6} : new[]{7,8,2};
+                var labels = sys ? new[]{"Visão geral","Prévia dos logs","Atividade"} : new[]{"Histórico deste PC","Versões do projeto","Verificar atualização"};
+                for(int i=0;i<ids.Length;i++) {
+                    int target=ids[i]; var button=MakeButton(labels[i], 153, false);
+                    button.Width = target == 2 ? 176 : 153; button.TextAlign = ContentAlignment.MiddleCenter;
+                    button.Height=33; button.ForeColor=target==page ? Accent : Muted;
+                    button.BackColor=target==page ? Surface : Background;
+                    button.Click+=delegate{navigatePage(target);}; tabs.Controls.Add(button);
+                }
+            }
+            tabs.ResumeLayout(); host.PerformLayout(); place(); pages[page].Show();
+            int selected = sys ? 2 : releases ? 3 : page==3 ? 1 : 0;
+            for(int i=0;i<nav.Length;i++){nav[i].Current=i==selected;nav[i].Invalidate();}
+            if(animate){pages[page].Left+=12;motion.Restart();navigationTimer.Start();}
+            if(page==0 || page==1) RefreshDashboard();
+            if(page==1 && IsHandleCreated) CheckCacheReadiness();
+            if(page==3) editor.OpenPage();
+            if(page==4 && IsHandleCreated) RefreshSystemPanel();
+            if(page==7) RememberVersion(false);
+            if(page==7 || page==8) RefreshHistory();
+        };
+        LoadPreferences(); navigatePage(0); RefreshReleaseView(); UpdatePlayButton();
+        Shown += delegate {
+            RefreshHardware();
+            if(interactive) { DetectGameFolder(); status.Text = InstallationError() ?? "Pronto para jogar."; RememberVersion(false); DetectExternalSession(); activityTimer.Start(); releaseTimer.Start(); }
+            if(interactive && autoCheck.Checked && !NeedsPortInstallation()) StartUpdate(false);
+        };
+        activityTimer.Tick += delegate { DetectExternalSession(); };
+        releaseTimer.Tick += delegate { if (autoCheck.Checked && session == null && !NeedsPortInstallation()) StartUpdate(false); };
+    }
+
+    private Control BuildHome()
+    {
+        var grid = new TableLayoutPanel { RowCount=2, ColumnCount=3, Margin=Padding.Empty };
+        foreach(int weight in new[]{34,35,31}) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, weight));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent,100)); grid.RowStyles.Add(new RowStyle(SizeType.Absolute,112));
+        cover = new Artwork { Dock=DockStyle.Fill, Margin=new Padding(8,0,8,0) }; Round(cover,14);
+        grid.Controls.Add(cover,0,0);grid.SetColumnSpan(cover,3);
+        profileChoice.Items.AddRange(new object[]{"Xbox Series S","Xbox Series X"});
+        profileChoice.AccessibleName="Perfil de execução";profileChoice.SelectedIndex=0;
+        play.Text="▶   Jogar";play.Font=new Font("Segoe UI",12,FontStyle.Bold); play.AccessibleName="Jogar";
+        cover.Controls.Add(play);cover.Controls.Add(profileChoice);
+        intro.BackColor=Color.FromArgb(43,32,43); intro.Padding=new Padding(6,3,6,3); Round(intro,7);
+        Action placeLaunch = delegate {
+            cover.ChoiceHeight = profileChoice.Height - ChoiceField.ClosedHeight;
+            int y=cover.TitleTop+171;
+            play.SetBounds(37,y,175,44);profileChoice.SetBounds(228,y+6,168,profileChoice.Height);
+            cover.Invalidate();
+        };
+        cover.Resize += delegate { placeLaunch(); };
+        profileChoice.SizeChanged += delegate { placeLaunch(); };
+        dashboardCache=new SummaryTile("CACHE DE SHADERS","\uE81E");
+        dashboardHardware=new SummaryTile("PLACA DE VÍDEO","\uE7F4");
+        versionTile=new SummaryTile("RUNTIME INSTALADO","\uE896");
+        var tiles=new[]{dashboardCache,dashboardHardware,versionTile};
+        for(int i=0;i<tiles.Length;i++){tiles[i].Margin=new Padding(8,8,8,6); Round(tiles[i],12); grid.Controls.Add(tiles[i],i,1);}
+        dashboardCache.Click+=delegate{navigatePage(1);};dashboardHardware.Click+=delegate{navigatePage(4);};
+        versionTile.Click+=delegate{navigatePage(7);};
+        return grid;
+    }
+
+    private static TableLayoutPanel DetailPage()
+    {
+        var grid = new TableLayoutPanel { RowCount = 3, ColumnCount = 1, Margin = Padding.Empty };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 174));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 108));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        return grid;
+    }
+
+    private static Panel DetailCard(TableLayoutPanel grid, int row)
+    {
+        var card = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10), BackColor = Surface };
+        Round(card,12); grid.Controls.Add(card, 0, row); return card;
+    }
+
+    private static Label CardLine(Panel card, string text, float size, Color ink, int top, int height, bool bold = false)
+    {
+        var label = MakeLabel(text, size, ink, bold);
+        label.AutoSize = false;
+        label.SetBounds(22, top, Math.Max(1, card.Width - 44), height);
+        card.Resize += delegate { label.Width = Math.Max(1, card.Width - 44); };
+        card.Controls.Add(label); return label;
+    }
+
+    private Label cacheEstimate;
+
+    private Control BuildCachePage()
+    {
+        var grid = new TableLayoutPanel { RowCount = 2, ColumnCount = 2, Margin = Padding.Empty };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
+
+        var summary = DetailCard(grid, 0);
+        summary.Margin = new Padding(0, 0, 10, 10);
+        CardLine(summary, "ÚLTIMA PREPARAÇÃO", 10, Accent, 22, 24, true);
+        cacheSummary = CardLine(summary, "Preparação offline", 22, Paper, 53, 52, true);
+        cacheEstimate = CardLine(summary, "", 11, Accent, 128, 27, true);
+        cacheHistory = CardLine(summary, "", 11, Muted, 160, 84);
+        cacheProgress.Maximum = 1000;
+        cacheProgress.Visible = false;
+        summary.Controls.Add(cacheProgress);
+        summary.Resize += delegate {
+            cacheProgress.SetBounds(22, 112, Math.Max(10, summary.Width - 44), 6);
+        };
+
+        var probe = new Panel { Dock = DockStyle.Fill, BackColor = Surface, Margin = new Padding(0, 0, 0, 10) };
+        Round(probe, 12);
+        grid.Controls.Add(probe, 1, 0);
+        CardLine(probe, "Verificação da instalação", 14, Paper, 20, 36, true);
+        cacheReadiness = CardLine(probe, "Verificando instalação e compilador offline…", 11, Muted, 65, 90);
+        verifyCache = MakeButton("Verificar instalação", 170, false);
+        verifyCache.Location = new Point(21, 166);
+        verifyCache.Click += delegate { CheckCacheReadiness(); };
+        probe.Controls.Add(verifyCache);
+
+        var controls = DetailCard(grid, 1);
+        grid.SetColumnSpan(controls, 2);
+        controls.Controls.Add(prepare);
+        prepare.Location = new Point(15, 12);
+        var paths = MakeButton("Caminhos", 104, false);
+        paths.Location = new Point(196, 12);
+        paths.Click += delegate { OpenConfigGroup("Caminhos"); };
+        controls.Controls.Add(paths);
+        var threads = MakeLabel("Threads de compilação", 10, Muted);
+        controls.Controls.Add(threads);
+        workers.Items.AddRange(new object[] { "Automático", "2", "4", "6", "8" });
+        workers.SizeChanged += delegate { grid.RowStyles[1].Height = 76 + workers.Height - ChoiceField.ClosedHeight; };
+        workers.SelectedIndex = 0;
+        workers.AccessibleName = "Threads de compilação";
+        controls.Controls.Add(workers);
+        controls.Resize += delegate {
+            workers.SetBounds(controls.Width - 162, 17, 146, workers.Height);
+            threads.Location = new Point(workers.Left - threads.Width - 12, 22);
+        };
+        return grid;
+    }
+}
