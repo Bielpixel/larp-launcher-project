@@ -2,6 +2,8 @@
 
 Launcher Windows para o port LarpCity, com instalação FULL, troca de versão e preparação offline de pipelines AMD e NVIDIA.
 
+**A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD.
+
 **NVIDIA em testes · validação pendente.** Na RTX 5060 foi observada a criação de arquivos de cache. O reaproveitamento pelo jogo, o tempo de abertura e o ganho da variante de prioridade normal ainda precisam de confirmação.
 
 ## Instalação
