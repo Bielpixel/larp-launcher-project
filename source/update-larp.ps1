@@ -49,10 +49,16 @@ function Find-Update($Releases, [string]$Channel, [int]$Limit = 1, [string]$Pack
         $tag = [string]$release.tag_name
         $version = Get-Version $tag
         if ($null -eq $version) { continue }
-        $assetPattern = '^larp-' + [regex]::Escape($tag) + '-' + $platform + '-' + $PackageType + '\.zip$'
+        # A shared release can contain a channel-specific build tag in its ZIP name.
+        $buildTags = @($tag)
+        if ($Channel -eq 'amd' -and $tag -match '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+            $buildTags += "$tag-amd"
+        }
+        $tagAlternatives = ($buildTags | ForEach-Object { [regex]::Escape($_) }) -join '|'
+        $assetPattern = '^larp-(?<buildTag>' + $tagAlternatives + ')-' + $platform + '-' + $PackageType + '\.zip$'
         foreach ($asset in $release.assets) {
             if ($asset.name -cmatch $assetPattern -and $asset.state -eq 'uploaded') {
-                [pscustomobject]@{ Version = $version; Tag = $tag; Asset = $asset; Release = $release }
+                [pscustomobject]@{ Version = $version; Tag = $Matches.buildTag; Asset = $asset; Release = $release }
             }
         }
     }
@@ -274,7 +280,7 @@ try {
     Assert-LarpClosed
     if ($update.Asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'O GitHub não publicou o SHA-256 para este pacote.' }
     $expectedHash = $Matches[1]
-    $url = "https://github.com/larpcity/larp/releases/download/$($update.Tag)/$($update.Asset.name)"
+    $url = "https://github.com/larpcity/larp/releases/download/$($update.Release.tag_name)/$($update.Asset.name)"
     if ($url -cne $update.Asset.browser_download_url -or $update.Asset.size -le 0 -or $update.Asset.size -gt 536870912) {
         throw 'Os metadados do pacote oficial são inválidos.'
     }
