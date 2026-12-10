@@ -36,6 +36,7 @@ internal sealed partial class Launcher
         var prefs = DetailCard(grid, 1);
         autoCheck.Location = new Point(23, 13); prefs.Controls.Add(autoCheck);
         releaseMeta = CardLine(prefs, "", 9, Muted, 37, 33);
+        AddAppUpdater(prefs);
         var package = DetailCard(grid, 2);
         CardLine(package, "Pacote do repositório", 12, Paper, 15, 29, true);
         packageInfo = CardLine(package, "", 10, Muted, 41, 64);
@@ -65,7 +66,7 @@ internal sealed partial class Launcher
         if (!interactive) return;
         profileChoice.SelectedIndexChanged += delegate { SavePreferences(); };
         intro.CheckedChanged += delegate { SavePreferences(); };
-        autoCheck.CheckedChanged += delegate { SavePreferences(); if (autoCheck.Checked) StartUpdate(false); };
+        autoCheck.CheckedChanged += delegate { SavePreferences(); if (autoCheck.Checked) { QueryAppUpdate(false); StartUpdate(false); } };
     }
 
     private void SavePreferences()
@@ -95,10 +96,14 @@ internal sealed partial class Launcher
         if (recovery) { chip = "Recuperar instalação"; title = "Atualização interrompida"; detail = "Recupere a instalação para voltar a jogar."; }
         if (busy) { chip = installing ? "Atualização em curso" : "Verificando versão…"; title = installing ? "Atualizando o port" : "Procurando atualizações"; detail = installing ? "Acompanhe o andamento na barra de atividade." : "Consultando o canal da sua GPU no repositório oficial."; }
         Color ink = available || recovery ? Accent : releaseState == "current" ? Mint : Muted;
+        if ((appAvailable || appRecovery) && !busy && !available && !recovery) {
+            chip = appRecovery ? "Recuperar launcher" : "Atualizar launcher";
+            ink = Accent;
+        }
         releaseChip.Text = chip; releaseChip.AccessibleDescription = title;
         releaseChip.ForeColor = busy ? Muted : ink;
         releaseChip.BackColor = !busy && (available || recovery) ? Color.FromArgb(67, 44, 49) : Surface;
-        updateNav.HasAlert = (available || recovery) && !installing;
+        updateNav.HasAlert = (available || recovery || appAvailable || appRecovery) && !installing;
         updateNav.AccessibleDescription = title; updateNav.Invalidate();
         releaseHeadline.Text = title; releaseDetail.Text = detail;
         releaseMeta.Text = ReadBuildLabel() + (device.Length == 0 ? "" : "   ·   " + device) +
@@ -125,7 +130,7 @@ internal sealed partial class Launcher
 
     private void StartUpdate(bool install, string version = "")
     {
-        if (updateSession != null || (install && (session != null || externalActivity.Length != 0))) return;
+        if (appApplying || updateSession != null || (install && (session != null || externalActivity.Length != 0))) return;
         if (version.Length != 0 && !Regex.IsMatch(version, @"\Av\d+\.\d+\.\d+(?:-(?:amd|nvidia)(?:\.\d+)?)?\z")) return;
         bool recover = install && (releaseState == "recovery" || File.Exists(Path.Combine(root, ".larp-update", "journal.json")));
         string script = Path.Combine(root, "launcher", "update-larp.ps1");

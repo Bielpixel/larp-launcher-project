@@ -7,6 +7,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyFileVersion(Launcher.CinemaVersion + ".0")]
+
 internal sealed partial class Launcher : Form
 {
     private readonly string root;
@@ -114,7 +116,7 @@ internal sealed partial class Launcher : Form
         timer.Tick += delegate { PollSession(); };
         FormClosing += delegate(object sender, FormClosingEventArgs e)
         {
-            if (installing)
+            if (installing || appApplying)
             {
                 e.Cancel = true;
                 status.Text = "Aguarde a operação de atualização terminar.";

@@ -266,10 +266,11 @@ internal sealed partial class Launcher
         Shown += delegate {
             RefreshHardware();
             if(interactive) { DetectGameFolder(); status.Text = InstallationError() ?? "Pronto para jogar."; RememberVersion(false); DetectExternalSession(); activityTimer.Start(); releaseTimer.Start(); }
+            if (interactive) { ReadAppUpdateResult(); if (autoCheck.Checked) QueryAppUpdate(false); }
             if(interactive && autoCheck.Checked && !NeedsPortInstallation()) StartUpdate(false);
         };
         activityTimer.Tick += delegate { DetectExternalSession(); };
-        releaseTimer.Tick += delegate { if (autoCheck.Checked && session == null && !NeedsPortInstallation()) StartUpdate(false); };
+        releaseTimer.Tick += delegate { if (autoCheck.Checked && session == null && !appApplying) { QueryAppUpdate(false); if (!NeedsPortInstallation()) StartUpdate(false); } };
     }
 
     private Control BuildHome()

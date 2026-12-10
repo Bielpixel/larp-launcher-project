@@ -1,4 +1,4 @@
-# Larp Launcher Cinema 1.5.4
+# Larp Launcher Cinema 1.5.5
 
 Launcher Windows para o port LarpCity, com instalação FULL, troca de versão e preparação offline de pipelines AMD e NVIDIA.
 
@@ -11,6 +11,10 @@ Launcher Windows para o port LarpCity, com instalação FULL, troca de versão e
 Baixe o ZIP em [Releases](https://github.com/Bielpixel/larp-launcher-cinema/releases). Extraia a pasta **Larp** em um local separado da pasta do jogo. Abra **LarpLauncher.exe** e clique em **Instalar o port**. O launcher escolhe o FULL compatível com a GPU e pede a pasta do jogo quando necessário. Use **Preparar cache** para antecipar a compilação quando houver um preparador compatível. Quando ele estiver indisponível, você pode iniciar pelo botão **Jogar**.
 
 Se o port já estiver instalado, copie o conteúdo da pasta **Larp** do ZIP para a raiz da instalação. Use **Atualizações → Versões do projeto** para selecionar outra versão.
+
+## Atualizar o launcher
+
+Em **Atualizações → Verificar atualização**, a área do launcher mostra a versão instalada e consulta a release estável de Bielpixel/larp-launcher-cinema. A verificação automática usa a preferência de consulta ao abrir e se repete a cada hora. Clique em **Atualizar launcher** para baixar o pacote do seu canal, verificar sua integridade e reiniciar o aplicativo.
 
 ## Compiladores automáticos
 
