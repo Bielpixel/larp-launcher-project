@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -31,7 +31,6 @@ internal sealed partial class Launcher
         private readonly TextBox detail = new TextBox { Multiline=true, ReadOnly=true, WordWrap=true, ScrollBars=ScrollBars.Vertical, BorderStyle=BorderStyle.None, BackColor=Surface, ForeColor=Muted, AccessibleName="Descrição do ajuste" };
         private readonly Button detectGame = MakeButton("Detectar pasta do GTA", 194, true);
         private readonly Button browse = MakeButton("Selecionar pasta", 143, false);
-        private const string Rtx5060Preset = "RTX 5060 · 1080p / 16 GB";
         private readonly ChoiceField preset = new ChoiceField { Width = 201 };
         private readonly TableLayoutPanel quickRows = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, ColumnCount = 2, BackColor = Surface, Padding = new Padding(18, 8, 18, 8) };
         private readonly Dictionary<Option, ChoiceField> quickValues = new Dictionary<Option, ChoiceField>();
@@ -130,19 +129,19 @@ internal sealed partial class Launcher
             var presetFrame = new ScrollFrame(presetPane);
             rightPane.Controls.Add(presetFrame);
             presetPane.Controls.Add(MakeLabel("Preset gráfico", 14, Paper, true));
-            var hint = MakeLabel("Para o preset RTX 5060, selecione Xbox Series S na Biblioteca. Revise os valores antes de salvar.", 10, Muted);
+            var hint = MakeLabel("Escolha um preset e clique em Usar preset. Revise os ajustes e salve para a próxima sessão.", 10, Muted);
             hint.MaximumSize = new Size(325, 0);
             hint.Margin = new Padding(3, 8, 3, 10);
             presetPane.Controls.Add(hint);
             grid.Controls.Add(rightPane, 1, 2);
 
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
-            save = MakeButton("Salvar alterações", 158, true);
+            save = MakeButton("Salvar alterações", 188, true);
             var reload = MakeButton("Recarregar", 100, false);
             var apply = MakeButton("Usar preset", 105, false);
             var capture = MakeButton("Guardar preset", 126, false);
             capture.AccessibleDescription = "Guarda uma cópia dos ajustes rápidos em Meu preset.";
-            preset.Items.AddRange(new object[] { "1080p · Desempenho", "1440p · Equilibrado", "4K · Qualidade", Rtx5060Preset });
+            preset.Items.AddRange(new object[] { "1080p · Desempenho", "1440p · Equilibrado", "4K · Qualidade" });
             preset.SizeChanged += delegate {
                 if (preset.Parent == actions) grid.RowStyles[3].Height = 50 + preset.Height - ChoiceField.ClosedHeight;
             };
@@ -267,6 +266,7 @@ internal sealed partial class Launcher
         }
 
         private readonly Button save;
+        private bool savedInEditor;
         internal void OpenGroup(string group)
         {
             OpenPage();
@@ -278,7 +278,7 @@ internal sealed partial class Launcher
         private void RefreshChanges()
         {
             int changes = options.Count(o => o.Draft != o.Value);
-            save.Text = changes == 0 ? "Salvar alterações" : "Salvar alterações (" + changes + ")";
+            save.Text = changes == 0 ? (savedInEditor ? "Alterações salvas" : "Sem alterações") : "Salvar alterações (" + changes + ")";
             save.Enabled = changes > 0;
             refreshing = true;
             foreach (var pair in quickValues) {
@@ -304,6 +304,7 @@ internal sealed partial class Launcher
 
         private void LoadOptions()
         {
+            savedInEditor = false;
             options.Clear();
             snapshots.Clear();
             runtimeChoices = LoadRuntimeChoices(owner.ReadBuildLabel().Replace("Runtime ", ""));
@@ -533,22 +534,6 @@ internal sealed partial class Launcher
         {
             if (!options.Any(o => o.Key == "resolution")) throw new InvalidOperationException("Configure a pasta do jogo primeiro.");
             if (Convert.ToString(preset.SelectedItem) == "Meu preset") { ApplyPersonalPreset(PersonalPresetPath); return; }
-            if (Convert.ToString(preset.SelectedItem) == Rtx5060Preset)
-            {
-                SetDraft("picture", "resolution", "1920x1080");
-                SetDraft("picture", "upscaler", "dlss");
-                SetDraft("picture", "upscaler_mode", "quality");
-                SetDraft("picture", "frame_generation", "2x");
-                SetDraft("picture", "frame_generator", "dlss");
-                SetDraft("picture", "reflex", "on");
-                SetDraft("picture", "texture_detail", "1 level down");
-                SetDraft("", "frame_rate", "40");
-                SetDraft("", "stream_budget", "2500");
-                ShowOption();
-                RefreshChanges();
-                owner.status.Text = "Preset RTX 5060 carregado. Use Xbox Series S na Biblioteca.";
-                return;
-            }
             SetDraft("picture", "resolution", new[] { "1920x1080", "2560x1440", "3840x2160" }[preset.SelectedIndex]);
             SetDraft("picture", "upscaler_mode", new[] { "performance", "balanced", "quality" }[preset.SelectedIndex]);
             SetDraft("", "frame_rate", preset.SelectedIndex == 2 ? "30" : "60");
@@ -646,8 +631,15 @@ internal sealed partial class Launcher
                     if (snapshots[file] == null) File.Delete(file); else WriteAtomically(file, snapshots[file]);
                 throw;
             }
-            LoadOptions();
-            owner.status.Text = changed.Length + " configuração(ões) salva(s) para a próxima sessão.";
+            if (changed.Any(o => o.Key == "game_dir")) LoadOptions();
+            else {
+                foreach (var write in writes) snapshots[write.Key] = write.Value;
+                foreach (var option in changed) option.Value = option.Draft;
+            }
+            savedInEditor = true;
+            RefreshChanges();
+            owner.status.Text = changed.Length == 1 ? "Alteração salva para a próxima sessão." :
+                changed.Length + " alterações salvas para a próxima sessão.";
         }
 
         private static void Validate(Option option)

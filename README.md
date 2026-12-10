@@ -1,4 +1,4 @@
-# Larp Launcher Project 1.7.8
+# Larp Launcher Project 1.7.9
 
 Launcher Windows para o port LarpCity, com instalação FULL, troca de versão e preparação offline de pipelines AMD e NVIDIA.
 
