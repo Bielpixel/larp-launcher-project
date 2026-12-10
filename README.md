@@ -1,4 +1,4 @@
-# Larp Launcher Cinema 1.6.0
+# Larp Launcher Cinema 1.6.1
 
 Launcher Windows para o port LarpCity, com instalação FULL, troca de versão e preparação offline de pipelines AMD e NVIDIA.
 

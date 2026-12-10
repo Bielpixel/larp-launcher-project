@@ -102,17 +102,17 @@ internal sealed partial class Launcher
         protected override void OnPaint(PaintEventArgs e)
         {
             bool over = ClientRectangle.Contains(PointToClient(Cursor.Position));
-            RoundedFill(this, e.Graphics, over ? Color.FromArgb(47, 36, 45) : Surface, 12);
-            const int left = 16;
-            int mid = Height / 2;
-            DrawGlyph(e.Graphics, icon, 11, Accent, new Rectangle(left - 1, 9, 20, 23));
-            using (var label = new Font("Segoe UI Semibold", 9))
-                DrawLineOfText(e.Graphics, title, label, Muted, new Rectangle(left + 26, 8, Width - 77, 24));
-            DrawGlyph(e.Graphics, "\uE76C", 9, Muted, new Rectangle(Width - 33, 8, 22, 24));
-            using (var font = new Font("Segoe UI Semibold", 14))
-                DrawLineOfText(e.Graphics, value, font, Paper, new Rectangle(left, mid - 10, Width - left * 2, 27));
-            using (var font = new Font("Segoe UI", 9))
-                DrawLineOfText(e.Graphics, detail, font, Muted, new Rectangle(left, mid + 18, Width - left * 2, 20));
+            var g = e.Graphics;
+            g.Clear(over ? Color.FromArgb(47,37,47) : Surface);
+            int left = 22, top = Math.Max(7,(Height-71)/2);
+            DrawGlyph(g, icon, 10, Accent, new Rectangle(left,top,18,20));
+            using (var label = new Font("Segoe UI Semibold",9))
+                DrawLineOfText(g,title,label,Muted,new Rectangle(left+26,top,Width-left-54,20));
+            DrawGlyph(g,"\uE8A7",10,over ? Accent : Muted,new Rectangle(Width-35,top,20,20));
+            using (var face = new Font("Segoe UI Semibold",15))
+                DrawLineOfText(g,value,face,Paper,new Rectangle(left,top+20,Width-left-8,30));
+            using (var caption = new Font("Segoe UI",9))
+                DrawLineOfText(g,detail,caption,Muted,new Rectangle(left,top+51,Width-left-8,18));
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -3, -3), Paper, Surface);
         }
     }
@@ -132,7 +132,7 @@ internal sealed partial class Launcher
             Invalidate();
         }
         internal int ChoiceHeight;
-        internal int TitleTop { get { return Math.Max(10,Math.Min((Height-248)/2,Height-250-ChoiceHeight)); } }
+        internal int TitleTop { get { return Math.Max(5,Math.Min((Height-260)*2/3,Height-247-ChoiceHeight)); } }
         internal Artwork()
         {
             DoubleBuffered = true; ResizeRedraw = true; AccessibleName = "Grand Theft Auto VI";
@@ -155,28 +155,57 @@ internal sealed partial class Launcher
                     if (Section == null) {
                         fade.InterpolationColors = new ColorBlend {
                             Positions = new float[] { 0, .39f, .78f, 1 },
-                            Colors = new Color[] { Color.FromArgb(232,24,16,28), Color.FromArgb(163,30,17,31),
+                            Colors = new Color[] { Color.FromArgb(240,20,14,28), Color.FromArgb(175,37,20,42),
                                 Color.FromArgb(24,33,18,31), Color.Transparent }
                         };
                     }
                     painter.FillRectangle(fade,ClientRectangle);
+                    if (Section == null) using (var shadow = new LinearGradientBrush(ClientRectangle,
+                        Color.FromArgb(0,24,15,30),Color.FromArgb(145,24,15,30),90f))
+                        painter.FillRectangle(shadow,ClientRectangle);
                 }
             }
             g.DrawImageUnscaled(backdrop,0,0);
             int left = 36;
-            int anchor = Section == null ? TitleTop : 10;
-            using (var face = new Font("Segoe UI Black", Section == null ? 54 : 23, FontStyle.Bold))
-            using (var eyebrow = new Font("Consolas", 9))
-            {
-                if (Section == null) {
-                    using (var brush = new SolidBrush(stateColor)) g.FillEllipse(brush, left, anchor + 8, 7, 7);
-                    DrawLineOfText(g, state.ToUpperInvariant(), eyebrow, stateColor, new Rectangle(left+16, anchor, Width-80, 22));
-                    using (var body = new Font("Segoe UI", 11))
-                        DrawLineOfText(g, hint, body, Paper, new Rectangle(left,anchor+162,Width-left*2,28));
-                } else DrawLineOfText(g, "LARP CITY   /   WINDOWS", eyebrow, Paper, new Rectangle(left,anchor,Width-60,22));
-                DrawLineOfText(g, Section ?? "Grand Theft", face, Paper, new Rectangle(left, anchor + 23, Width - 60, Section == null ? 75 : 49));
-                if (Section == null) DrawLineOfText(g, "Auto VI", face, Paper, new Rectangle(left, anchor + 88, Width - 60, 75));
+            if (Section != null) {
+                using (var small = new Font("Segoe UI Semibold",9))
+                    DrawLineOfText(g, "LARP CITY   /   WINDOWS", small, Accent,new Rectangle(left,10,Width-80,22));
+                using (var face = new Font("Segoe UI Semibold",25))
+                    DrawLineOfText(g,Section,face,Paper,new Rectangle(left,33,Width-180,50));
+                return;
             }
+            int y=TitleTop;
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            using (var caption = new Font("Segoe UI Semibold",9)) {
+                int pillWidth=TextRenderer.MeasureText(state,caption).Width+35;
+                using (var path=RoundedPath(new RectangleF(left,y,pillWidth,26),13))
+                using (var fill=new SolidBrush(Color.FromArgb(188,27,21,33)))
+                using (var edge=new Pen(Color.FromArgb(115,stateColor))) {
+                    g.FillPath(fill,path);g.DrawPath(edge,path);
+                }
+                using (var dot=new SolidBrush(stateColor)) g.FillEllipse(dot,left+11,y+10,6,6);
+                DrawLineOfText(g,state,caption,Paper,new Rectangle(left+23,y,pillWidth-23,26));
+            }
+            // The numeral and the two title lines share one optical baseline.
+            using (var numeral = new GraphicsPath())
+            using (var family = new FontFamily("Georgia"))
+            using (var face = new Font("Segoe UI Black",32,FontStyle.Bold)) {
+                numeral.AddString("VI",family,(int)FontStyle.Bold,129,new PointF(-10,-10),StringFormat.GenericTypographic);
+                RectangleF bounds=numeral.GetBounds();
+                using(var align=new Matrix()) {
+                    align.Translate(left-bounds.Left,y+41-bounds.Top);
+                    numeral.Transform(align);
+                }
+                bounds=numeral.GetBounds();
+                using (var ink=new LinearGradientBrush(bounds,Color.FromArgb(255,220,167),Color.FromArgb(238,120,161),85f))
+                    g.FillPath(ink,numeral);
+                int tx=(int)Math.Ceiling(bounds.Right)+17;
+                // Read the title in its natural order with the numeral as a separate mark.
+                DrawLineOfText(g,"GRAND THEFT",face,Paper,new Rectangle(tx,y+38,Width-tx-16,54));
+                DrawLineOfText(g,"AUTO",face,Paper,new Rectangle(tx,y+82,Width-tx-16,52));
+            }
+            using(var body=new Font("Segoe UI",11))
+                DrawLineOfText(g,hint,body,Paper,new Rectangle(left,y+145,Width-left*2,27));
         }
         protected override void Dispose(bool disposing) { if (disposing) { art.Dispose(); if(backdrop!=null)backdrop.Dispose(); } base.Dispose(disposing); }
     }
@@ -386,7 +415,7 @@ internal sealed partial class Launcher
         var grid = new TableLayoutPanel { RowCount=2, ColumnCount=3, Margin=Padding.Empty };
         foreach(int weight in new[]{34,35,31}) grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, weight));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent,100)); grid.RowStyles.Add(new RowStyle(SizeType.Absolute,112));
-        cover = new Artwork { Dock=DockStyle.Fill, Margin=new Padding(8,0,8,0) }; Round(cover,14);
+        cover = new Artwork { Dock=DockStyle.Fill, Margin=new Padding(14,3,14,0) }; Round(cover,18);
         grid.Controls.Add(cover,0,0);grid.SetColumnSpan(cover,3);
         profileChoice.Items.AddRange(new object[]{"Xbox Series S","Xbox Series X"});
         profileChoice.AccessibleName="Perfil de execução";profileChoice.SelectedIndex=0;
@@ -404,18 +433,22 @@ internal sealed partial class Launcher
         intro.BackColor=Color.FromArgb(43,32,43); intro.Padding=new Padding(6,3,6,3); Round(intro,7);
         Action placeLaunch = delegate {
             cover.ChoiceHeight = profileChoice.Height - ChoiceField.ClosedHeight;
-            int y=cover.TitleTop+198;
+            int y=cover.TitleTop+180;
             play.SetBounds(37,y,175,44);profileChoice.SetBounds(228,y+6,168,profileChoice.Height);
             homeShortcut.SetBounds(gameProcess != null ? 228 : 410,y+6,164,32);
             cover.Invalidate();
         };
         cover.Resize += delegate { placeLaunch(); };
         profileChoice.SizeChanged += delegate { placeLaunch(); };
-        dashboardCache=new SummaryTile("CACHE DE SHADERS","\uE81E");
-        dashboardHardware=new SummaryTile("PLACA DE VÍDEO","\uE7F4");
-        versionTile=new SummaryTile("RUNTIME INSTALADO","\uE896");
+        dashboardCache=new SummaryTile("Cache de shaders","\uE81E");
+        dashboardHardware=new SummaryTile("Placa de vídeo","\uE7F4");
+        versionTile=new SummaryTile("Runtime instalado","\uE896");
         var tiles=new[]{dashboardCache,dashboardHardware,versionTile};
-        for(int i=0;i<tiles.Length;i++){tiles[i].Margin=new Padding(8,8,8,6); Round(tiles[i],12); grid.Controls.Add(tiles[i],i,1);}
+        var shelf = new TableLayoutPanel { Dock=DockStyle.Fill, BackColor=Line, Margin=new Padding(14,9,14,6), ColumnCount=3, RowCount=1 };
+        foreach(int weight in new[]{34,35,31}) shelf.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,weight));
+        shelf.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        grid.Controls.Add(shelf,0,1); grid.SetColumnSpan(shelf,3); Round(shelf,14);
+        for(int i=0;i<tiles.Length;i++){tiles[i].Margin=new Padding(0,0,i<tiles.Length-1 ? 1 : 0,0); shelf.Controls.Add(tiles[i],i,0);}
         dashboardCache.Click+=delegate{navigatePage(1);};dashboardHardware.Click+=delegate{navigatePage(4);};
         versionTile.Click+=delegate{navigatePage(releaseState == "available" || NeedsPortInstallation() || releaseState == "recovery" ? 2 : 7);};
         return grid;
