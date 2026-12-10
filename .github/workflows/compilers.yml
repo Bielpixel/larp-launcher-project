@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '23 */6 * * *'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Versão específica do port (opcional)
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -20,6 +25,7 @@ jobs:
           persist-credentials: false
       - id: find
         env:
+          TARGET_TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: python .github/scripts/compilers.py discover
   generate:

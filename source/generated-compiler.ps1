@@ -11,7 +11,7 @@ function Resolve-GeneratedCompiler([string]$Root, [string]$RuntimeHash, [switch]
         }
     }
     $line = Get-Content -LiteralPath (Join-Path $Root 'BUILD.txt') -TotalCount 1
-    if ($line -notmatch '^Larp(?:City)?\s+(v\d+\.\d+\.\d+(?:-(?:amd|nvidia)(?:\.\d+)?)?)\s+-\s+Windows\s+(AMD|NVIDIA)\b') {
+    if ($line -notmatch '^Larp(?:City)?\s+(v\d+\.\d+\.\d+(?:-(?:amd|nvidia)(?:\.\d+)?)?(?:-rc\.\d+)?)\s+-\s+Windows\s+(AMD|NVIDIA)\b') {
         throw 'Build sem preparador reconhecido. Você pode jogar normalmente.'
     }
     $tag = 'compiler-' + $Matches[2].ToLowerInvariant() + '-' + $Matches[1]

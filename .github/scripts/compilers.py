@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import zipfile
+from pathlib import Path
 
 
 def api(path):
@@ -18,6 +19,10 @@ def discover():
     latest = json.loads(subprocess.check_output(["gh", "api", "repos/larpcity/larp/releases/latest"]))
     if all(release["id"] != latest["id"] for page in upstream for release in page):
         upstream.append([latest])
+    known = {r["tag_name"] for page in upstream for r in page}
+    catalog = json.loads(Path("port-releases.json").read_text(encoding="utf-8"))
+    upstream.append([r for r in catalog if r["tag_name"] not in known])
+    target = os.environ.get("TARGET_TAG", "")
     existing = {}
     for page in api("repos/Bielpixel/larp-launcher-cinema/releases?per_page=100"):
         for release in page:
@@ -27,16 +32,16 @@ def discover():
     for page in upstream:
         for release in page:
             tag = release["tag_name"]
-            m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(?:-(?:amd|nvidia)(?:\.\d+)?)?", tag)
+            if target and tag != target:
+                continue
+            m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(?:-(?:amd|nvidia)(?:\.\d+)?)?(?:-rc\.\d+)?", tag)
             if release["draft"] or not m or tuple(map(int, m.groups())) < (1, 3, 0):
                 continue
             for asset in release["assets"]:
-                m = re.fullmatch(r"larp-(v[\d.]+(?:-(?:amd|nvidia)(?:\.\d+)?)?)-windows(-amd|-nvidia)?-UPDATE\.zip", asset["name"])
+                m = re.fullmatch(r"larp-(v[\d.]+(?:-(?:amd|nvidia)(?:\.\d+)?)?(?:-rc\.\d+)?)-windows(-amd|-nvidia)?-UPDATE\.zip", asset["name"])
                 if not m or m[1] not in {tag, tag + "-amd"} or asset["state"] != "uploaded":
                     continue
                 channel = "amd" if m[2] == "-amd" else "nvidia"
-                if channel == "nvidia" and release["prerelease"]:
-                    continue
                 key = f"compiler-{channel}-{m[1]}"
                 digest = asset.get("digest") or ""
                 if not re.fullmatch("sha256:[a-f0-9]{64}", digest):
