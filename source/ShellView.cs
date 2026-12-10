@@ -502,7 +502,7 @@ internal sealed partial class Launcher
         cacheProgress.Visible = false;
         summary.Controls.Add(cacheProgress);
         summary.Resize += delegate {
-            cacheProgress.SetBounds(22, 112, Math.Max(10, summary.Width - 44), 6);
+            cacheProgress.SetBounds(22, 112, Math.Max(10, summary.Width - 44), 8);
         };
 
         var probe = new Panel { Dock = DockStyle.Fill, BackColor = Surface, Margin = new Padding(0, 0, 0, 10) };

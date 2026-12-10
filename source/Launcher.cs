@@ -22,7 +22,66 @@ internal sealed partial class Launcher : Form
     private readonly Button check = MakeButton("Verificar agora", 156, false);
     private readonly ChoiceField profileChoice = new ChoiceField();
     private readonly ChoiceField workers = new ChoiceField();
-    private readonly ProgressBar cacheProgress = new ProgressBar();
+    private sealed class CacheProgressBar : ProgressBar
+    {
+        private readonly Timer animation = new Timer { Interval = 32 };
+        private readonly Stopwatch motion = new Stopwatch();
+
+        internal CacheProgressBar()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            AccessibleName = "Progresso da preparação offline";
+            animation.Tick += delegate { Invalidate(); };
+            VisibleChanged += delegate { UpdateAnimation(); };
+        }
+
+        internal new ProgressBarStyle Style
+        {
+            get { return base.Style; }
+            set { base.Style = value; UpdateAnimation(); Invalidate(); }
+        }
+
+        internal new int Value
+        {
+            get { return base.Value; }
+            set { base.Value = value; Invalidate(); }
+        }
+
+        private void UpdateAnimation()
+        {
+            bool active = Visible && Style == ProgressBarStyle.Marquee && SystemInformation.IsMenuAnimationEnabled;
+            animation.Enabled = active;
+            if (active) motion.Start(); else motion.Reset();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Parent == null ? Surface : Parent.BackColor);
+            if (Width < 2 || Height < 2) return;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var track = new RectangleF(.5f, .5f, Width - 1, Height - 1);
+            using (var path = RoundedPath(track, track.Height / 2))
+            using (var brush = new SolidBrush(Line)) g.FillPath(brush, path);
+            bool marquee = Style == ProgressBarStyle.Marquee;
+            float width = track.Width * (marquee ? .22f : (Value - Minimum) / (float)Math.Max(1, Maximum - Minimum));
+            if (width < 1) return;
+            float x = marquee ? (track.Width - width) * (float)(.5 - .5 * Math.Cos(motion.Elapsed.TotalSeconds * 2.8)) : 0;
+            var fill = new RectangleF(track.X + x, track.Y, width, track.Height);
+            using (var path = RoundedPath(fill, Math.Min(width, track.Height) / 2))
+            using (var brush = new LinearGradientBrush(fill, Accent, Color.FromArgb(244, 144, 166), 0f))
+                g.FillPath(brush, path);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) animation.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    private readonly CacheProgressBar cacheProgress = new CacheProgressBar();
     private readonly CheckBox intro = new CheckBox { Text = "Mostrar introdução", AutoSize = true, ForeColor = Muted };
     private long cacheTotal;
     private long cachePending = -1, estimateBaseline = -1;
