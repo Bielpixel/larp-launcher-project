@@ -525,7 +525,7 @@ internal sealed partial class Launcher
 
         var summary = DetailCard(grid, 0);
         summary.Margin = new Padding(0, 0, 10, 10);
-        CardLine(summary, "ÚLTIMA PREPARAÇÃO", 10, Accent, 22, 24, true);
+        CardLine(summary, "CACHE DE SHADERS", 10, Accent, 22, 24, true);
         cacheSummary = CardLine(summary, "Preparação offline", 22, Paper, 53, 52, true);
         cacheEstimate = CardLine(summary, "", 11, Accent, 128, 27, true);
         cacheHistory = CardLine(summary, "", 11, Muted, 160, 84);
@@ -542,8 +542,8 @@ internal sealed partial class Launcher
         CardLine(probe, "Verificação da instalação", 14, Paper, 20, 36, true);
         cacheReadiness = CardLine(probe, "Verificando instalação e compilador offline…", 11, Muted, 65, 90);
         verifyCache = MakeButton("Verificar instalação", 170, false);
-        verifyCache.Location = new Point(21, 166);
-        verifyCache.Click += delegate { CheckCacheReadiness(); };
+        verifyCache.Location = new Point(21, 148);
+        verifyCache.Click += delegate { if (compilerAvailable) InstallCompiler(); else CheckCacheReadiness(); };
         probe.Controls.Add(verifyCache);
 
         var controls = DetailCard(grid, 1);

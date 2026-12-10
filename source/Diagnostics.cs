@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -35,6 +35,7 @@ internal sealed partial class Launcher
         compilerAvailable = false;
         int generation = ++probeGeneration;
         cacheCompatible = false;
+        verifyCache.Text = "Verificando…";
         verifyCache.Enabled = false;
         RefreshPrepareButton();
         cacheReadiness.ForeColor = Muted;
@@ -47,6 +48,7 @@ internal sealed partial class Launcher
         compilerAvailable = result.StartsWith("AVAILABLE|", StringComparison.Ordinal);
         cacheReadiness.Text = compilerAvailable ? result.Substring(10) : cacheCompatible ? result.Substring(3) : result;
         cacheReadiness.ForeColor = cacheCompatible ? Mint : Accent;
+        verifyCache.Text = compilerAvailable ? "Instalar preparador" : "Verificar instalação";
         verifyCache.Enabled = true;
         UpdatePlayButton();
         RefreshPrepareButton();

@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 internal sealed partial class Launcher
 {
-    internal const string CinemaVersion = "1.7.7";
+    internal const string CinemaVersion = "1.7.8";
     private Button appUpdate;
     private Label appVersionLabel;
     private bool appChecking, appApplying, appAvailable, appRecovery;
@@ -20,14 +20,29 @@ internal sealed partial class Launcher
         appUpdate.TextAlign = ContentAlignment.MiddleCenter;
         appUpdate.Padding = Padding.Empty;
         appUpdate.Click += delegate { QueryAppUpdate(appAvailable || appRecovery); };
-        appVersionLabel = MakeLabel("Launcher " + CinemaVersion, 9, Muted);
+        CardLine(panel, "REPOSITÓRIO DO LAUNCHER", 9, Accent, 20, 21, true);
+        CardLine(panel, "Larp Launcher Project", 17, Paper, 46, 34, true);
+        appVersionLabel = MakeLabel("Versão instalada  ·  " + CinemaVersion, 10, Muted);
         panel.Controls.Add(appVersionLabel);
         panel.Controls.Add(appUpdate);
-        panel.Resize += delegate {
-            appUpdate.Location = new Point(panel.Width - appUpdate.Width - 20, 5);
-            appVersionLabel.Location = new Point(panel.Width / 2, 41);
-            releaseMeta.Width = Math.Max(1, panel.Width / 2 - 30);
+        var repository = MakeButton("Abrir GitHub  ↗", 143, true);
+        repository.Height = 36;
+        repository.Padding = Padding.Empty;
+        repository.TextAlign = ContentAlignment.MiddleCenter;
+        repository.Click += delegate {
+            try {
+                Process.Start(new ProcessStartInfo("https://github.com/Bielpixel/larp-launcher-project") { UseShellExecute = true });
+            } catch (Exception ex) {
+                status.Text = "Falha ao abrir o GitHub. " + ex.Message;
+            }
         };
+        panel.Controls.Add(repository);
+        appVersionLabel.Location = new Point(23, 90);
+        panel.Resize += delegate {
+            repository.Location = new Point(23, panel.Height - 62);
+            appUpdate.Location = new Point(repository.Right + 10, repository.Top);
+        };
+        appUpdate.Height = repository.Height;
     }
 
     private void ReadAppUpdateResult()

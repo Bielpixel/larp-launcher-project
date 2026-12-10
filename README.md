@@ -1,10 +1,8 @@
-# Larp Launcher Project 1.7.7
+# Larp Launcher Project 1.7.8
 
 Launcher Windows para o port LarpCity, com instalação FULL, troca de versão e preparação offline de pipelines AMD e NVIDIA.
 
-**O launcher é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD.
-
-**NVIDIA em testes · validação pendente.** Na RTX 5060 foi observada a criação de arquivos de cache. O reaproveitamento pelo jogo, o tempo de abertura e o ganho da variante de prioridade normal ainda precisam de confirmação.
+O pacote estável atende placas AMD Radeon e NVIDIA GeForce.
 
 A janela tem tamanho fixo de até 1240 × 760 pixels, limitado pela área útil da tela. Na prévia dos logs, as cores destacam erros e avisos. O histórico apresenta as notas com títulos e listas.
 

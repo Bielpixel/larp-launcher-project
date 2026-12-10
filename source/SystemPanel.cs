@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -68,6 +68,13 @@ internal sealed partial class Launcher
         var frame = new ScrollFrame(output);
         var readerPanel = new Panel { Dock=DockStyle.Fill, BackColor=Rail, Padding=new Padding(18,14,12,12) };
         Round(readerPanel,12); readerPanel.Controls.Add(frame);
+        var empty = new Panel { Dock = DockStyle.Fill, BackColor = Rail };
+        CardLine(empty, "PRÉVIA DOS LOGS", 9, Accent, 18, 22, true);
+        CardLine(empty, "Aguardando os primeiros registros", 16, Paper, 50, 38, true);
+        var hint = CardLine(empty, "Inicie o jogo para acompanhar as mensagens desta sessão.", 11, Muted, 96, 60);
+        frame.Visible = false;
+        readerPanel.Controls.Add(empty);
+        empty.BringToFront();
         window.Controls.Add(readerPanel); window.Controls.Add(bar);
         source.ExpansionStarting += delegate { frame.HoldHeight(window.ClientSize.Height-window.Padding.Vertical-51); };
         source.ExpansionFinished += delegate { frame.HoldHeight(0); };
@@ -87,6 +94,10 @@ internal sealed partial class Launcher
                 DateTime stamp = info.Exists ? info.LastWriteTimeUtc : DateTime.MinValue;
                 if (lastPath == path && lastSize == size && lastWrite == stamp) return;
                 if (size > 0) content = LogAnsi.Replace(ReadLogTail(path,250),"");
+                empty.Visible = size <= 0;
+                frame.Visible = size > 0;
+                hint.Text = source.SelectedIndex == 0 ? "Inicie o jogo para acompanhar as mensagens desta sessão." :
+                    "Inicie a preparação do cache para acompanhar este log.";
                 bool follow = lastPath != path || output.TextLength == 0 || (output.SelectionLength == 0 && frame.AtEnd);
                 int first = (int)SendMessage(output.Handle,0xCE,IntPtr.Zero,IntPtr.Zero);
                 int anchor = output.GetFirstCharIndexFromLine(first);
@@ -107,7 +118,7 @@ internal sealed partial class Launcher
                     }
                 }
             } catch (IOException) { lastPath=null; }
-            catch (UnauthorizedAccessException) { lastPath=null; output.Text="Sem acesso para ler este log."; }
+            catch (UnauthorizedAccessException) { empty.Visible=false; frame.Visible=true; lastPath=null; output.Text="Sem acesso para ler este log."; }
             frame.Sync();
         };
         folder.Click += delegate { OpenFolder(Path.Combine(root, source.SelectedIndex == 0 ? "logs" : "launcher")); };
@@ -183,6 +194,7 @@ internal sealed partial class Launcher
 
         string log = Path.Combine(root, "launcher", "offline-cache.log");
         dashboardCache.SetSummary("Sem preparação registrada", "Preparar cache offline");
+        if (preparing && session != null) return;
         cacheSummary.Text = "Preparação offline";
         cacheHistory.Text = "Nenhuma preparação concluída nesta instalação.";
         if (!File.Exists(log)) return;

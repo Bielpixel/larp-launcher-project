@@ -15,7 +15,7 @@ function Get-AppRelease($Root) {
     $channel=[IO.File]::ReadAllText("$Root/launcher/launcher-channel.txt").Trim()
     $package=switch ($channel) {
         'main' { 'Larp-Launcher-Project-AMD-NVIDIA.zip' }
-        'nvidia-test' { 'Larp-Launcher-Project-NVIDIA-teste.zip' }
+        'nvidia-test' { 'Larp-Launcher-Project-AMD-NVIDIA.zip' }
         default { throw 'Canal do launcher desconhecido.' }
     }
     $release=Invoke-RestMethod "https://api.github.com/repos/$slug/releases/latest" -Headers $headers -TimeoutSec 15
@@ -26,7 +26,7 @@ function Get-AppRelease($Root) {
     $url="https://github.com/$slug/releases/download/$($release.tag_name)/$package"
     if ($asset.Count -ne 1 -or $asset[0].browser_download_url -cne $url -or $asset[0].size -le 0 -or $asset[0].size -gt 512MB -or
         $asset[0].digest -notmatch '^sha256:([a-f0-9]{64})$') { throw 'Pacote do launcher indisponível para este canal.' }
-    [pscustomobject]@{Version=$version;Url=$url;Size=$asset[0].size;Digest=$Matches[1];Channel=$channel}
+    [pscustomobject]@{Version=$version;Url=$url;Size=$asset[0].size;Digest=$Matches[1];Channel='main'}
 }
 
 function Assert-PlainPath($Path) {

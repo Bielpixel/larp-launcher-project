@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -200,6 +200,8 @@ internal sealed partial class Launcher
         }
     }
 
+    private Control localEmpty, remoteEmpty, localHistoryContent, remoteHistoryContent;
+
     private Control BuildHistoryPage(bool remote)
     {
         var panel = new TableLayoutPanel {ColumnCount=2,RowCount=1,Padding=new Padding(12),BackColor=Surface};
@@ -215,6 +217,8 @@ internal sealed partial class Launcher
             var official = MakeButton("Abrir release oficial ↗", 180, false);
             var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48 };
             var choose = MakeButton("Instalar versão selecionada", 215, true);
+            choose.Enabled = false;
+            list.SelectedIndexChanged += delegate { choose.Enabled = list.SelectedItem is HistoryRow; };
             actions.Controls.Add(choose);
             actions.Controls.Add(official);
             choose.Click += delegate {
@@ -245,7 +249,27 @@ internal sealed partial class Launcher
             if(!releaseNotes.TryGetValue(item.Tag,out note) || string.IsNullOrWhiteSpace(note)) note="Notas desta versão indisponíveis.";
             RenderReleaseNotes(body,item.Tag,item.Reason,note);
         };
-        return panel;
+        var host = new Panel { BackColor = Surface };
+        Round(host,12);
+        panel.Dock = DockStyle.Fill;
+        panel.Visible = false;
+        host.Controls.Add(panel);
+        var empty = new Panel { Dock = DockStyle.Fill, BackColor = Surface };
+        CardLine(empty, remote ? "VERSÕES DO PROJETO" : "HISTÓRICO DESTE PC", 9, Accent, 25, 22, true);
+        CardLine(empty, remote ? "Nenhuma versão na lista" : "Nenhuma atualização registrada", 17, Paper, 56, 38, true);
+        CardLine(empty, remote ? "Consulte o repositório para listar as versões compatíveis com sua placa." :
+            "As versões registradas neste PC vão aparecer aqui com a data e as notas da atualização.", 11, Muted, 103, 45);
+        if (remote) {
+            var query = MakeButton("Verificar atualização", 182, true);
+            query.Location = new Point(22, 162);
+            query.Click += delegate { navigatePage(2); StartUpdate(false); };
+            empty.Controls.Add(query);
+            remoteEmpty = empty;
+            remoteHistoryContent = panel;
+        } else { localEmpty = empty; localHistoryContent = panel; }
+        host.Controls.Add(empty);
+        empty.BringToFront();
+        return host;
     }
     private sealed class HistoryRow {
         internal string Tag,Caption,Reason;
@@ -269,6 +293,10 @@ internal sealed partial class Launcher
             FillHistory(localList,entries);
             if(entries.Count==0)localNotes.Text="O histórico começa na primeira abertura desta versão do launcher.";
         }catch(IOException){}catch(UnauthorizedAccessException){}
+        remoteEmpty.Visible = remoteList.Items.Count == 0;
+        localEmpty.Visible = localList.Items.Count == 0;
+        remoteHistoryContent.Visible = remoteList.Items.Count > 0;
+        localHistoryContent.Visible = localList.Items.Count > 0;
     }
     private static void FillHistory(ListBox list, IEnumerable<HistoryRow> rows)
     {

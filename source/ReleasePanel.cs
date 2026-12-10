@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -17,8 +17,8 @@ internal sealed partial class Launcher
     private Control BuildReleasePage()
     {
         var grid = DetailPage();
-        grid.RowStyles[0].Height = 172;
-        grid.RowStyles[1].Height = 83;
+        grid.RowStyles[0].Height = 198;
+        grid.RowStyles[1].Height = 0;
         var card = DetailCard(grid, 0);
         CardLine(card, "LARP CITY   /   CANAL OFICIAL", 9, Accent, 17, 20, true);
         releaseHeadline = CardLine(card, "", 19, Paper, 42, 40, true);
@@ -33,13 +33,26 @@ internal sealed partial class Launcher
             if (index >= 0) remoteList.SelectedIndex = index;
         };
         card.Controls.Add(notes);
-        var prefs = DetailCard(grid, 1);
-        autoCheck.Location = new Point(23, 13); prefs.Controls.Add(autoCheck);
-        releaseMeta = CardLine(prefs, "", 9, Muted, 37, 33);
-        AddAppUpdater(prefs);
-        var package = DetailCard(grid, 2);
-        CardLine(package, "Pacote do repositório", 12, Paper, 15, 29, true);
-        packageInfo = CardLine(package, "", 10, Muted, 41, 64);
+        card.Controls.Add(autoCheck);
+        card.Resize += delegate {
+            autoCheck.Location = new Point(card.Width - autoCheck.Width - 23, 18);
+        };
+        var details = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+        details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        details.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        details.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        grid.Controls.Add(details, 0, 2);
+        var package = DetailCard(details, 0);
+        package.Margin = new Padding(0, 0, 6, 10);
+        var project = new Panel { Dock = DockStyle.Fill, BackColor = Surface, Margin = new Padding(6, 0, 0, 10) };
+        Round(project, 12);
+        details.Controls.Add(project, 1, 0);
+        AddAppUpdater(project);
+        CardLine(package, "RUNTIME", 9, Accent, 20, 21, true);
+        CardLine(package, "Pacote do port", 17, Paper, 46, 34, true);
+        packageInfo = CardLine(package, "", 10, Muted, 90, 64);
+        releaseMeta = CardLine(package, "", 9, Muted, 160, 40);
+        package.Resize += delegate { releaseMeta.Top = package.Height - 66; };
         return grid;
     }
 

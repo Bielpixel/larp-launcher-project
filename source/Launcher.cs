@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -552,6 +552,8 @@ internal sealed partial class Launcher : Form
             if (preparing)
             {
                 cacheProgress.Visible = true;
+                cacheSummary.Text = "Preparando shaders";
+                cacheHistory.Text = "Lendo o catálogo de pipelines…";
                 cacheTotal = 0;
                 dashboardCache.ShowQueue("Preparação offline", -1, 0);
                 cachePending = estimateBaseline = -1;
@@ -851,6 +853,9 @@ internal sealed partial class Launcher : Form
                 if (cacheTotal > 0 && long.TryParse(parts[1], out pending))
                 {
                     cachePending = pending;
+                    long processed = Math.Max(0, cacheTotal - pending);
+                    cacheSummary.Text = string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), "Preparando shaders  ·  {0:0}%", 100.0 * processed / cacheTotal);
+                    cacheHistory.Text = string.Format(System.Globalization.CultureInfo.GetCultureInfo("pt-BR"), "{0:N0} de {1:N0} pipelines processados", processed, cacheTotal);
                     dashboardCache.ShowQueue("Preparação offline", pending, cacheTotal);
                     cacheProgress.Style = ProgressBarStyle.Continuous;
                     cacheProgress.Value = (int)Math.Max(0, Math.Min(1000, 1000.0 * (cacheTotal - pending) / cacheTotal));
