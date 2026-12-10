@@ -66,7 +66,7 @@ function Find-Update($Releases, [string]$Channel, [int]$Limit = 1, [string]$Pack
 }
 
 function Assert-PackagePath([string]$Relative) {
-    if ($Relative -notmatch '^(BUILD\.txt|README\.txt|LICENSE\.txt|configure\.cmd|series-[sx]\.cmd|controls\.example\.ini|options\.ini|update-from-old-folder\.cmd|2b-Optional-Defender-Exclusion-RunAsAdmin\.bat|bin/([a-zA-Z0-9_-]+\.(exe|dll|ps1)|(?:D3D12|dlss|fsr|shader-replace)/[a-zA-Z0-9_./-]+))$' -or
+    if ($Relative -notmatch '^(BUILD\.txt|README\.txt|LICENSE\.txt|configure\.cmd|series-[sx]\.cmd|controls\.example\.ini|user\.example\.(?:ps1|env)|FRAME-GENERATION\.md|options\.ini|update-from-old-folder\.cmd|2b-Optional-Defender-Exclusion-RunAsAdmin\.bat|bin/([a-zA-Z0-9_-]+\.(exe|dll|ps1)|(?:D3D12|dlss|fsr|shader-replace)/[a-zA-Z0-9_./-]+))$' -or
         ($Relative -split '/') -match '^\.{1,2}$' -or
         $Relative -match '(?:\.|/)$|/\.|//') {
         throw "Arquivo fora do modelo de atualização: $Relative"

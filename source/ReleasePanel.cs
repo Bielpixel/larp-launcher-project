@@ -92,6 +92,7 @@ internal sealed partial class Launcher
         string chip = "Ver atualizações", title = "Verificar versão", detail = "Consulte o repositório para encontrar o pacote compatível com sua placa de vídeo.";
         if (releaseState == "current") { chip = "Port atualizado"; title = "Você está em dia"; detail = releaseMessage; }
         if (releaseState == "error") { chip = "Consulta indisponível"; title = "Consulta indisponível"; detail = releaseMessage; }
+        if (releaseState == "installError") { chip = "Falha na instalação"; title = "Falha ao instalar o port"; detail = releaseMessage; }
         if (available) { chip = "Nova versão  ·  " + releaseTag; title = fresh ? "Instalação completa disponível" : "Atualização disponível"; detail = releaseMessage; }
         if (recovery) { chip = "Recuperar instalação"; title = "Atualização interrompida"; detail = "Recupere a instalação para voltar a jogar."; }
         if (busy) { chip = installing ? "Atualização em curso" : "Verificando versão…"; title = installing ? "Atualizando o port" : "Procurando atualizações"; detail = installing ? "Acompanhe o andamento na barra de atividade." : "Consultando o canal da sua GPU no repositório oficial."; }
@@ -203,7 +204,7 @@ internal sealed partial class Launcher
                 PostToWindow(delegate
                 {
                     updateSession = null; installing = false;
-                    releaseState = state; releaseTag = tag; releaseMessage = message; packageSummary = package;
+                    releaseState = install && state == "error" ? "installError" : state; releaseTag = tag; releaseMessage = message; packageSummary = package;
                     if (catalog.Count > 0) CacheCatalog(catalog);
                     if (install) RememberVersion(state == "current");
                     RefreshHistory();
@@ -225,7 +226,7 @@ internal sealed partial class Launcher
         }
         catch (Exception ex)
         {
-            installing = false; updateSession = null; releaseState = "error"; releaseTag = "";
+            installing = false; updateSession = null; releaseState = install ? "installError" : "error"; releaseTag = "";
             releaseMessage = "Falha ao abrir o atualizador. " + ex.Message;
             RefreshReleaseView();
         }
