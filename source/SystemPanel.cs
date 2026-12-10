@@ -175,8 +175,8 @@ internal sealed partial class Launcher
     private void RefreshDashboard()
     {
         if (dashboardHardware == null || dashboardCache == null) return;
-        string gpu = (hardwareSummary ?? "").Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        string[] fields = (gpu ?? "Consultando hardware…").Split(new[] { " · driver " }, StringSplitOptions.None);
+        string gpu = (hardwareSummary ?? "").Split(new[] { Environment.NewLine }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(line => line.Contains(" · driver "));
+        string[] fields = (gpu ?? (hardwareSummary == null ? "Consultando hardware…" : "GPU física não identificada")).Split(new[] { " · driver " }, StringSplitOptions.None);
         dashboardHardware.SetSummary(fields[0], fields.Length > 1 ? "Driver " + fields[1] : "Ver hardware e logs");
 
         string log = Path.Combine(root, "launcher", "offline-cache.log");
@@ -300,10 +300,15 @@ internal sealed partial class Launcher
             var result = new StringBuilder();
             try
             {
-                using (var query = new ManagementObjectSearcher("SELECT Name,DriverVersion FROM Win32_VideoController"))
+                using (var query = new ManagementObjectSearcher("SELECT Name,DriverVersion,PNPDeviceID FROM Win32_VideoController"))
                 using (var adapters = query.Get())
                     foreach (ManagementObject gpu in adapters)
-                        using (gpu) result.AppendLine(Convert.ToString(gpu["Name"]) + " · driver " + Convert.ToString(gpu["DriverVersion"]));
+                        using (gpu)
+                        {
+                            string id = Convert.ToString(gpu["PNPDeviceID"]);
+                            if (id.StartsWith(@"PCI\VEN_", StringComparison.OrdinalIgnoreCase))
+                                result.AppendLine(Convert.ToString(gpu["Name"]) + " · driver " + Convert.ToString(gpu["DriverVersion"]));
+                        }
                 using (var query = new ManagementObjectSearcher("SELECT Name FROM Win32_Processor"))
                 using (var processors = query.Get())
                     foreach (ManagementObject cpu in processors)

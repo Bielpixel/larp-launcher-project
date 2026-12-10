@@ -4,6 +4,7 @@ if ($Inspect) { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
 $stdout = Join-Path $PSScriptRoot 'offline-cache.log'
 $stderr = Join-Path $PSScriptRoot 'offline-cache.err.log'
 try {
+    if (!$Inspect) { [IO.File]::WriteAllText($stdout, [string]::Empty) }
     $location = Join-Path $LarpRoot 'game-dir.txt'
     $gameDir = if ([IO.File]::Exists($location)) { [IO.File]::ReadAllText($location).Trim() }
     if (-not $gameDir -or -not [IO.File]::Exists((Join-Path $gameDir 'game_scarlett_master.exe'))) {
@@ -19,10 +20,15 @@ try {
         '81C91BD9CB52651537B29D1D1E05B83B15B553514357D7AD21EEED4DB2C8F897' { 'larp-offline-v1.2.4-nvidia.exe' }
         '31DC46A7A7C46732B7B8BCA0A7E2EFE91008FC9C763ECA566B15E85564D41E4B' { 'larp-offline-v1.3.0-amd.exe' }
         '486050EC3B81A4688138F298DB549116249FFE67E558EEB55B51638903C4115C' { 'larp-offline-v1.3.0-nvidia.exe' }
-        default { throw 'Esta versão do Larp ainda não tem um compilador offline compatível. O jogo pode ser iniciado normalmente.' }
+        default { $null }
+    }
+    $generated = !$runtimeName -or !(Test-Path -LiteralPath (Join-Path $bin $runtimeName) -PathType Leaf)
+    if ($generated) {
+        . (Join-Path $PSScriptRoot 'generated-compiler.ps1')
+        $runtimeName = Resolve-GeneratedCompiler $LarpRoot $officialHash -InspectOnly:$Inspect
     }
     $runtime = Join-Path $bin $runtimeName
-    if (-not (Test-Path -LiteralPath $runtime -PathType Leaf)) {
+    if (!($generated -and $Inspect) -and !(Test-Path -LiteralPath $runtime -PathType Leaf)) {
         throw 'O compilador offline compatível não foi encontrado na pasta bin.'
     }
     $matchManifest = $runtimeName -ne 'larp-offline.exe'
@@ -33,7 +39,8 @@ try {
         if (-not $boundary.Success) { throw 'O script oficial mudou e o launcher não pode alinhar a configuração do cache.' }
     }
     if ($Inspect) {
-        'OK|Compilador compatível. Jogo, runtime e DirectX encontrados.'
+        if ($generated) { 'OK|Preparador automático disponível. A preparação verifica o arquivo antes de usar.' }
+        else { 'OK|Compilador compatível. Jogo, runtime e DirectX encontrados.' }
         exit 0
     }
     if ($matchManifest) {

@@ -262,6 +262,7 @@ internal sealed partial class Launcher
             if(page==7 || page==8) RefreshHistory();
         };
         LoadPreferences(); navigatePage(0); RefreshReleaseView(); UpdatePlayButton();
+        Shown += delegate { if (NeedsInitialCache()) CheckCacheReadiness(); };
         Shown += delegate {
             RefreshHardware();
             if(interactive) { DetectGameFolder(); status.Text = InstallationError() ?? "Pronto para jogar."; RememberVersion(false); DetectExternalSession(); activityTimer.Start(); releaseTimer.Start(); }

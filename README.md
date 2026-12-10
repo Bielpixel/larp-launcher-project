@@ -1,4 +1,4 @@
-# Larp Launcher Cinema 1.5.2
+# Larp Launcher Cinema 1.5.3
 
 Launcher Windows para o port LarpCity, com instalação FULL, troca de versão e preparação offline de pipelines AMD e NVIDIA.
 
@@ -8,9 +8,13 @@ Launcher Windows para o port LarpCity, com instalação FULL, troca de versão e
 
 ## Instalação
 
-Baixe o ZIP em [Releases](https://github.com/Bielpixel/larp-launcher-cinema/releases). Extraia a pasta **Larp** em um local separado da pasta do jogo. Abra **LarpLauncher.exe** e clique em **Instalar o port**. O launcher escolhe o FULL compatível com a GPU e pede a pasta do jogo quando necessário. Depois, use **Preparar cache** para liberar **Jogar**.
+Baixe o ZIP em [Releases](https://github.com/Bielpixel/larp-launcher-cinema/releases). Extraia a pasta **Larp** em um local separado da pasta do jogo. Abra **LarpLauncher.exe** e clique em **Instalar o port**. O launcher escolhe o FULL compatível com a GPU e pede a pasta do jogo quando necessário. Use **Preparar cache** para antecipar a compilação quando houver um preparador compatível. Quando ele estiver indisponível, você pode iniciar pelo botão **Jogar**.
 
 Se o port já estiver instalado, copie o conteúdo da pasta **Larp** do ZIP para a raiz da instalação. Use **Atualizações → Versões do projeto** para selecionar outra versão.
+
+## Compiladores automáticos
+
+O GitHub procura novos pacotes Windows a cada seis horas. Para cada runtime compatível, compila a adaptação offline no commit do port, testa a CLI e publica o executável. Uma mudança incompatível no port exige revisão do patch. Ao preparar o cache, o launcher seleciona o binário pela assinatura do runtime e verifica o SHA-256 antes de usar. O primeiro download requer internet. A cópia verificada fica disponível para uso offline. [Acompanhar os builds](https://github.com/Bielpixel/larp-launcher-cinema/actions/workflows/compilers.yml)
 
 ## Compilação e compatibilidade
 

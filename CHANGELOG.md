@@ -1,8 +1,15 @@
 # Histórico do Larp Launcher Cinema
 
-A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.5.2**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
+A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.5.3**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
+
+## 1.5.3 — Compiladores automáticos e detecção da GPU
+
+- A cada seis horas o GitHub Actions consulta os pacotes UPDATE para Windows compatíveis com o catálogo do launcher, a partir da versão 1.3.0. Ele verifica o ZIP e o runtime, usa o commit de BUILD.txt, aplica o patch da GPU, compila e testa a interface de linha de comando. Se o patch exigir adaptação, o build falha antes da publicação.
+- Ao preparar o cache, o launcher usa o compilador incluído ou busca o gerado para o SHA-256 exato do runtime. Verifica o download e reutiliza a cópia local. Os compiladores automáticos têm validação em GPU pendente.
+- O jogo pode iniciar enquanto o compilador estiver indisponível. Instalações FULL acompanham o catálogo do canal. O jogador pode trocar de versão antes da primeira preparação.
+- A Biblioteca e o atualizador verificam o identificador PCI do adaptador de vídeo. Na instalação com Parsec e Radeon, a Biblioteca exibe RX 6700 XT e o driver da AMD.
 
 ## 1.5.2 — Preparação offline para o port 1.3.0
 

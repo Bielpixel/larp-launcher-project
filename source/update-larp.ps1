@@ -29,8 +29,8 @@ function Get-Build([string]$Path) {
 function Get-Gpu([string]$InstalledChannel) {
     $detected = @(Get-CimInstance Win32_VideoController | ForEach-Object {
         $channel = switch -Regex ($_.PNPDeviceID) {
-            '(?i)VEN_1002' { 'amd'; break }
-            '(?i)VEN_10DE' { 'nvidia'; break }
+            '(?i)^PCI\\VEN_1002&' { 'amd'; break }
+            '(?i)^PCI\\VEN_10DE&' { 'nvidia'; break }
         }
         if ($channel) { [pscustomobject]@{ Name = $_.Name; Channel = $channel } }
     })
@@ -156,7 +156,7 @@ function Clear-Transaction([string]$Root, [string]$Transaction) {
 }
 
 function Assert-LarpClosed {
-    if (Get-Process -Name 'larp','larp-offline','larp-offline-v1.2.4-amd','larp-offline-v1.2.4-nvidia','larp-offline-v1.3.0-amd','larp-offline-v1.3.0-nvidia' -ErrorAction SilentlyContinue) {
+    if (Get-Process -Name 'larp','larp-offline','larp-offline-v1.2.4-amd','larp-offline-v1.2.4-nvidia','larp-offline-v1.3.0-amd','larp-offline-v1.3.0-nvidia','larp-offline-auto' -ErrorAction SilentlyContinue) {
         throw 'Feche o jogo e aguarde a preparação do cache antes de atualizar.'
     }
 }
@@ -244,6 +244,9 @@ try {
     "DEVICE|$($gpu.Channel.ToUpperInvariant())|$($gpu.Name)"
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $releases = Invoke-RestMethod -Uri $releasesUrl -Headers $headers -TimeoutSec 30
+    if (!$releases) {
+        $releases = @(Invoke-RestMethod -Uri 'https://api.github.com/repos/larpcity/larp/releases/latest' -Headers $headers -TimeoutSec 30)
+    }
     $catalog = @(Find-Update $releases $gpu.Channel 100 $packageType)
     foreach ($item in $catalog) {
         $body = [string]$item.Release.body
@@ -251,13 +254,8 @@ try {
         $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($body))
         "RELEASE|$($item.Tag)|$encoded"
     }
-    $initialTag = if ($gpu.Channel -eq 'amd') { 'v1.3.0-amd' } else { 'v1.3.0' }
     $update = if ($Version) { $catalog | Where-Object Tag -ceq $Version | Select-Object -First 1 }
-              elseif ($packageType -eq 'FULL') { $catalog | Where-Object Tag -ceq $initialTag | Select-Object -First 1 }
               else { $catalog | Select-Object -First 1 }
-    if ($packageType -eq 'FULL' -and $update -and $update.Tag -cne $initialTag) {
-        throw "A primeira instalação exige um compilador offline. Selecione $initialTag."
-    }
     if (-not $update) { throw "Pacote $packageType incompatível ou indisponível para esta versão e GPU." }
     $stage = if ($update.Release.prerelease) { 'Pré-release' } else { 'Estável' }
     $date = ([datetimeoffset]$update.Release.published_at).ToString('yyyy-MM-dd')
@@ -274,9 +272,6 @@ try {
         exit 0
     }
 
-    if ([IO.File]::Exists((Join-Path $root 'launcher/initial-cache.pending')) -and $installed -and $update.Tag -cne $installed.Tag) {
-        throw "Conclua a primeira preparação em $($installed.Tag) antes de trocar de versão."
-    }
     Assert-LarpClosed
     if ($update.Asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'O GitHub não publicou o SHA-256 para este pacote.' }
     $expectedHash = $Matches[1]

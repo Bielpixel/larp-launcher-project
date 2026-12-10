@@ -185,11 +185,10 @@ internal sealed partial class Launcher : Form
         }
         DetectGameFolder();
         if (InstallationError() != null) { OpenConfigGroup("Caminhos"); return; }
-        if (NeedsInitialCache())
+        if (NeedsInitialCache() && cacheCompatible)
         {
             navigatePage(1);
-            if (cacheCompatible) StartSession(true);
-            else CheckCacheReadiness(startAfterCheck: true);
+            CheckCacheReadiness(startAfterCheck: true);
             return;
         }
         StartSession(false);
@@ -353,7 +352,7 @@ internal sealed partial class Launcher : Form
 
     private static readonly string[] CacheProcessNames = {
         "larp-offline", "larp-offline-v1.2.4-amd", "larp-offline-v1.2.4-nvidia",
-        "larp-offline-v1.3.0-amd", "larp-offline-v1.3.0-nvidia"
+        "larp-offline-v1.3.0-amd", "larp-offline-v1.3.0-nvidia", "larp-offline-auto"
     };
 
     private bool IsLocalCacheProcess(Process process)
@@ -702,6 +701,9 @@ internal sealed partial class Launcher : Form
                     else status.Text = "O catálogo gravado ainda não tem pipelines utilizáveis. Entre na partida e tente novamente.";
                     return;
                 }
+                cacheCompatible = false;
+                RefreshPrepareButton();
+                UpdatePlayButton();
                 string last = Array.FindLast(lines, line => line.StartsWith("ERRO|"));
                 status.Text = last == null
                     ? "A preparação falhou. Consulte launcher\\offline-cache.err.log."

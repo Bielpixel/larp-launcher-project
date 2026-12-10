@@ -44,6 +44,7 @@ internal sealed partial class Launcher
         cacheReadiness.Text = cacheCompatible ? result.Substring(3) : result;
         cacheReadiness.ForeColor = cacheCompatible ? Mint : Accent;
         verifyCache.Enabled = true;
+        UpdatePlayButton();
         RefreshPrepareButton();
         if (startAfterCheck)
         {

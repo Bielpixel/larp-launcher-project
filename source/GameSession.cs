@@ -91,7 +91,7 @@ internal sealed partial class Launcher
         bool fresh = NeedsPortInstallation();
         bool recovery = File.Exists(Path.Combine(root, ".larp-update", "journal.json"));
         string action = recovery ? "Recuperar instalação" : fresh ? "Instalar o port" :
-            InstallationError() != null ? "Configurar jogo" : NeedsInitialCache() ? "Preparar cache" : "▶   Jogar";
+            InstallationError() != null ? "Configurar jogo" : NeedsInitialCache() && cacheCompatible ? "Preparar cache" : "▶   Jogar";
         play.Text=running ? closePending ? "Fechando…" : closeRequested ? "Opções de saída" : "■   Fechar jogo" :
             idle ? action : session!=null && !preparing ? "Iniciando…" : "Aguarde";
         play.AccessibleName=play.Text.Trim('▶','■',' ');
