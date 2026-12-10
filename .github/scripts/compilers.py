@@ -24,7 +24,7 @@ def discover():
     upstream.append([r for r in catalog if r["tag_name"] not in known])
     target = os.environ.get("TARGET_TAG", "")
     existing = {}
-    for page in api("repos/Bielpixel/larp-launcher-cinema/releases?per_page=100"):
+    for page in api("repos/Bielpixel/larp-launcher-project/releases?per_page=100"):
         for release in page:
             if not release["draft"]:
                 existing[release["tag_name"]] = release["assets"]

@@ -257,7 +257,7 @@ try {
     }
     if (@($releases).Count -le 1) {
         # GitHub can return an empty release list even when individual tags are available.
-        $index = Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/Bielpixel/larp-launcher-cinema/main/port-releases.json' -Headers $headers -TimeoutSec 20
+        $index = Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/Bielpixel/larp-launcher-project/main/port-releases.json' -Headers $headers -TimeoutSec 20
         $catalogReleases = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString($index.RawContentStream.ToArray()))
         $direct = @($releases | Where-Object { $_.tag_name })
         $releases = $direct + @($catalogReleases | Where-Object { $_.tag_name -notin $direct.tag_name })

@@ -2,8 +2,8 @@
       [ValidateSet('Check','Install','Library')][string]$Mode='Check', [int]$LauncherPid)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
-$slug='Bielpixel/larp-launcher-cinema'
-$headers=@{'User-Agent'='Larp-Launcher-Cinema'}
+$slug='Bielpixel/larp-launcher-project'
+$headers=@{'User-Agent'='Larp-Launcher-Project'}
 $owned='^(LarpLauncher\.exe|launcher/(?:update-launcher\.ps1|launcher-channel\.txt|warm-cache\.ps1|generated-compiler\.ps1|launch-series-x\.ps1|update-larp\.ps1)|bin/larp-offline(?:-v[0-9]+\.[0-9]+\.[0-9]+-(?:amd|nvidia))?\.exe)$'
 
 function Get-AppVersion($Path) {
@@ -14,8 +14,8 @@ function Get-AppVersion($Path) {
 function Get-AppRelease($Root) {
     $channel=[IO.File]::ReadAllText("$Root/launcher/launcher-channel.txt").Trim()
     $package=switch ($channel) {
-        'main' { 'Larp-Launcher-Cinema-AMD-NVIDIA.zip' }
-        'nvidia-test' { 'Larp-Launcher-Cinema-NVIDIA-teste.zip' }
+        'main' { 'Larp-Launcher-Project-AMD-NVIDIA.zip' }
+        'nvidia-test' { 'Larp-Launcher-Project-NVIDIA-teste.zip' }
         default { throw 'Canal do launcher desconhecido.' }
     }
     $release=Invoke-RestMethod "https://api.github.com/repos/$slug/releases/latest" -Headers $headers -TimeoutSec 15

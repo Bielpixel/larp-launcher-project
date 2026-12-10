@@ -15,7 +15,7 @@ function Resolve-GeneratedCompiler([string]$Root, [string]$RuntimeHash, [switch]
         throw 'Build sem preparador reconhecido. Você pode jogar normalmente.'
     }
     $tag = 'compiler-' + $Matches[2].ToLowerInvariant() + '-' + $Matches[1]
-    $slug = 'Bielpixel/larp-launcher-cinema'
+    $slug = 'Bielpixel/larp-launcher-project'
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $headers = @{ 'User-Agent' = 'Larp-Launcher' }
     $assetName = 'larp-offline-' + $RuntimeHash.ToLowerInvariant() + '.exe'
