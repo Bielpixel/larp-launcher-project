@@ -1,0 +1,24 @@
+name: Atualizar catálogo do port
+on:
+  schedule:
+    - cron: '41 */3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: port-catalog
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/port_catalog.py
+      - run: |
+          git add port-releases.json
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Atualiza catálogo oficial de versões Windows"
+            git pull --rebase
+            git push
+          fi
