@@ -37,10 +37,19 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $i = $env:BUILD_ITEM | ConvertFrom-Json
-          $patch = (Resolve-Path "source/v1.3.0-$($i.channel)-offline.patch").Path
+          $patches = @(
+            (Resolve-Path "source/v1.3.1-rc4-$($i.channel)-offline.patch").Path
+            (Resolve-Path "source/v1.3.0-$($i.channel)-offline.patch").Path
+          )
           Set-Location upstream
-          git apply --ignore-space-change $patch
-          if ($LASTEXITCODE) { throw 'O patch offline precisa ser adaptado a este port.' }
+          $selected = $null
+          foreach ($patch in $patches) {
+            git apply --ignore-space-change --check $patch
+            if ($LASTEXITCODE -eq 0) { $selected = $patch; break }
+          }
+          if (!$selected) { throw 'Nenhuma adaptação offline é compatível com o código deste runtime.' }
+          git apply --ignore-space-change $selected
+          if ($LASTEXITCODE) { throw 'Falha ao aplicar a adaptação offline.' }
           cargo build --release --locked -p larp
           if ($LASTEXITCODE) { throw 'Falha no build offline' }
           $help = & ./target/release/larp.exe warm-cache --help
