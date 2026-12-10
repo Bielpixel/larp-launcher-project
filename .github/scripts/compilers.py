@@ -15,6 +15,9 @@ def api(path):
 
 def discover():
     upstream = api("repos/larpcity/larp/releases?per_page=100")
+    latest = json.loads(subprocess.check_output(["gh", "api", "repos/larpcity/larp/releases/latest"]))
+    if all(release["id"] != latest["id"] for page in upstream for release in page):
+        upstream.append([latest])
     existing = {}
     for page in api("repos/Bielpixel/larp-launcher-cinema/releases?per_page=100"):
         for release in page:
