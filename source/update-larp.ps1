@@ -8,6 +8,13 @@ $headers = @{ 'User-Agent' = 'Larp-Launcher'; 'Accept' = 'application/vnd.github
 $releasesUrl = 'https://api.github.com/repos/larpcity/larp/releases?per_page=100'
 $versionPattern = '^v(?<base>[0-9]+\.[0-9]+\.[0-9]+)(?:-(?<flavor>amd|nvidia)(?:\.(?<revision>[0-9]+))?)?(?:-rc\.(?<rc>[0-9]+))?$'
 
+function Test-GitHubRateLimit($Response) {
+    if (!$Response) { return $false }
+    return [int]$Response.StatusCode -eq 429 -or
+        ([int]$Response.StatusCode -eq 403 -and
+            ($Response.Headers['X-RateLimit-Remaining'] -eq '0' -or $Response.Headers['Retry-After']))
+}
+
 function Get-Version([string]$Tag) {
     if ($Tag -notmatch $versionPattern) { return $null }
     $revision = 0
@@ -243,17 +250,21 @@ try {
     "GPU: $($gpu.Name) · Canal: $($gpu.Channel.ToUpperInvariant()) · Instalada: $($installed.Tag)"
     "DEVICE|$($gpu.Channel.ToUpperInvariant())|$($gpu.Name)"
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    try { $releases = Invoke-RestMethod -Uri $releasesUrl -Headers $headers -TimeoutSec 20 } catch { $releases = @() }
+    $limited = $false
+    try { $releases = Invoke-RestMethod -Uri $releasesUrl -Headers $headers -TimeoutSec 20 } catch {
+        $limited = Test-GitHubRateLimit $_.Exception.Response
+        $releases = @()
+    }
     if (@($releases).Count -le 1) {
         # GitHub can return an empty release list even when individual tags are available.
         $index = Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/Bielpixel/larp-launcher-cinema/main/port-releases.json' -Headers $headers -TimeoutSec 20
         $catalogReleases = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString($index.RawContentStream.ToArray()))
         $direct = @($releases | Where-Object { $_.tag_name })
         $releases = $direct + @($catalogReleases | Where-Object { $_.tag_name -notin $direct.tag_name })
-        try {
+        if (!$limited) { try {
             $latest = Invoke-RestMethod -Uri 'https://api.github.com/repos/larpcity/larp/releases/latest' -Headers $headers -TimeoutSec 10
             $releases = @($latest) + @($releases | Where-Object tag_name -ne $latest.tag_name)
-        } catch { }
+        } catch { $limited = Test-GitHubRateLimit $_.Exception.Response } }
     }
     $catalog = @(Find-Update $releases $gpu.Channel 100 $packageType)
     foreach ($item in $catalog) {
@@ -280,10 +291,20 @@ try {
         exit 0
     }
 
-    $official = Invoke-RestMethod -Uri ("https://api.github.com/repos/larpcity/larp/releases/tags/" + $update.Release.tag_name) -Headers $headers -TimeoutSec 30
-    $selectedTag = $update.Tag
-    $update = Find-Update @($official) $gpu.Channel 100 $packageType | Where-Object Tag -ceq $selectedTag | Select-Object -First 1
-    if (!$update) { throw 'O pacote selecionado deixou de estar disponível no repositório oficial.' }
+    if (!$limited) {
+        try {
+            $official = Invoke-RestMethod -Uri ("https://api.github.com/repos/larpcity/larp/releases/tags/" + $update.Release.tag_name) -Headers $headers -TimeoutSec 30
+        } catch {
+            if (!(Test-GitHubRateLimit $_.Exception.Response)) { throw }
+            $limited = $true
+        }
+        if (!$limited) {
+            $selectedTag = $update.Tag
+            $update = Find-Update @($official) $gpu.Channel 100 $packageType | Where-Object Tag -ceq $selectedTag | Select-Object -First 1
+            if (!$update) { throw 'O pacote selecionado deixou de estar disponível no repositório oficial.' }
+        }
+    }
+    if ($limited) { 'Limite de consultas do GitHub atingido. Usando os dados do catálogo para verificar o download oficial.' }
     Assert-LarpClosed
     if ($update.Asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'O GitHub não publicou o SHA-256 para este pacote.' }
     $expectedHash = $Matches[1]
