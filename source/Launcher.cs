@@ -178,6 +178,7 @@ internal sealed partial class Launcher : Form
 
     private void RunPrimaryAction()
     {
+        if ((session != null && (preparing || recordingCatalog)) || externalCachePid != 0) { navigatePage(1); return; }
         if (gameProcess != null) { RequestGameClose(); return; }
         if (NeedsPortInstallation() || File.Exists(Path.Combine(root, ".larp-update", "journal.json")))
         {

@@ -118,7 +118,8 @@ internal sealed partial class Launcher
         check.ForeColor = hasAction ? Muted : Background;
         check.FlatAppearance.MouseOverBackColor = hasAction ? Line : Color.FromArgb(255, 194, 150);
         packageInfo.Text = packageSummary.Length > 0 ? packageSummary : "Os detalhes do pacote aparecem após a consulta.";
-        if (versionTile != null) versionTile.SetSummary(ReadBuildLabel().Replace("Runtime ", ""), "Ver histórico de atualizações");
+        if (versionTile != null) versionTile.SetSummary(fresh ? "Port ainda não instalado" : ReadBuildLabel().Replace("Runtime ", ""),
+            recovery ? "Recuperar instalação" : available ? "Disponível: " + releaseTag + "  →" : fresh ? "Consultar pacote para a sua GPU" : "Ver histórico de atualizações");
     }
 
     private void PostToWindow(Action action)

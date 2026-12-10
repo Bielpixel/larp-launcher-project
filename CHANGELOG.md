@@ -1,8 +1,15 @@
 # Histórico do Larp Launcher Cinema
 
-A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.5.5**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
+A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.6.0**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
+
+## 1.6.0 — Biblioteca e navegação
+
+- A Biblioteca mantém a arte panorâmica com contraste reforçado e apresenta o estado do jogo ao lado da ação correspondente. Os controles de perfil aparecem quando são aplicáveis.
+- Acesso direto a ajustes rápidos, acompanhamento do cache e logs de sessão. O cartão do runtime aponta para atualização ou recuperação quando disponível.
+- Busca de telas e recursos por mouse ou Ctrl+K, com suporte a acentos, setas e Enter. O botão Voltar e Alt+← recuperam a tela anterior.
+- Registro local da data e duração da última sessão que o launcher acompanhou até o encerramento. Sessões automáticas de captura de pipelines ficam de fora.
 
 ## 1.5.5 — Atualização do próprio launcher
 

@@ -13,6 +13,37 @@ internal sealed partial class Launcher
     private Process gameProcess;
     private bool closePending, closeRequested, forcedSession;
     private DateTime gameStart;
+    private bool catalogSession;
+    private string lastSession = "";
+
+    private string LastSessionPath { get { return Path.Combine(root, "launcher", "last-session.txt"); } }
+
+    private void ReadLastSession()
+    {
+        try {
+            if (File.Exists(LastSessionPath)) {
+                string[] fields = File.ReadAllText(LastSessionPath).Split('|');
+                long start, minutes;
+                if (fields.Length == 2 && long.TryParse(fields[0], out start) && start > 0 &&
+                    start <= DateTime.MaxValue.Ticks && long.TryParse(fields[1], out minutes) && minutes >= 0) {
+                    DateTime local = new DateTime(start, DateTimeKind.Utc).ToLocalTime();
+                    lastSession = "Última sessão em " + local.ToString("dd/MM 'às' HH:mm") +
+                        "  ·  " + (minutes == 0 ? "menos de 1 min" : minutes + " min");
+                }
+            }
+        } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    private void SaveLastSession(Process process)
+    {
+        if (catalogSession) return;
+        try {
+            long minutes = Math.Max(0L, (long)(process.ExitTime.ToUniversalTime()-gameStart).TotalMinutes);
+            ConfigEditor.WriteAtomically(LastSessionPath, gameStart.Ticks + "|" + minutes);
+            ReadLastSession();
+        } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        catch (InvalidOperationException) { } catch (Win32Exception) { }
+    }
     private Label elapsedLabel;
     [DllImport("shell32.dll",CharSet=CharSet.Unicode)] private static extern IntPtr CommandLineToArgvW(string command,out int count);
     [DllImport("kernel32.dll")] private static extern IntPtr LocalFree(IntPtr ptr);
@@ -58,6 +89,7 @@ internal sealed partial class Launcher
     private void TrackGame()
     {
         if(gameProcess!=null && gameProcess.HasExited) {
+            SaveLastSession(gameProcess);
             gameProcess.Dispose();
             gameProcess = null;
             closeRequested = closePending = false;
@@ -75,7 +107,7 @@ internal sealed partial class Launcher
                         if (recordingCatalog && Convert.ToInt32(instance["ParentProcessId"]) != session.Id) continue;
                         if(!MatchesTitle(Convert.ToString(instance["CommandLine"]),Path.Combine(ReadGameFolder(),"game_scarlett_master.exe")) || candidate.HasExited)continue;
                     }
-                    gameStart=candidate.StartTime.ToUniversalTime();gameProcess=candidate;break;
+                    gameStart=candidate.StartTime.ToUniversalTime();catalogSession=recordingCatalog;gameProcess=candidate;break;
                 } catch(InvalidOperationException){} catch(Win32Exception){} catch(ManagementException){}
                 catch(IOException){} catch(UnauthorizedAccessException){} catch(ArgumentException){}
                 finally{if(candidate!=gameProcess)candidate.Dispose();}
@@ -90,12 +122,35 @@ internal sealed partial class Launcher
         bool idle=session==null && externalActivity.Length==0 && !installing;
         bool fresh = NeedsPortInstallation();
         bool recovery = File.Exists(Path.Combine(root, ".larp-update", "journal.json"));
+        bool workingCache = (session != null && (preparing || recordingCatalog)) || externalCachePid != 0;
+        string problem = fresh ? null : InstallationError();
         string action = recovery ? "Recuperar instalação" : fresh ? "Instalar o port" :
-            InstallationError() != null ? "Configurar jogo" : NeedsInitialCache() && cacheCompatible ? "Preparar cache" : "▶   Jogar";
-        play.Text=running ? closePending ? "Fechando…" : closeRequested ? "Opções de saída" : "■   Fechar jogo" :
+            problem != null ? "Configurar jogo" : NeedsInitialCache() && cacheCompatible ? "Preparar cache" : "▶   Jogar";
+        if (cover != null && homeShortcut != null) {
+            string state = "Pronto para jogar", hint = lastSession;
+            Color color = Mint;
+            if (workingCache) {
+                state = recordingCatalog ? "Registrando pipelines" : "Preparando cache";
+                hint = recordingCatalog ? "O launcher fecha a sessão de registro quando houver dados suficientes."
+                    : cacheEstimate != null && cacheEstimate.Text.Length > 0 ? cacheEstimate.Text : "Acompanhe o progresso na tela de cache.";
+                color = Accent;
+            } else if (running) { state = "Jogo em execução"; hint = "Os logs desta sessão estão disponíveis no launcher."; }
+            else if (installing) { state = "Atualizando o port"; hint = "Acompanhe a instalação em Atualizações."; color = Accent; }
+            else if (recovery) { state = "Recuperação"; hint = "A instalação foi interrompida. Recupere os arquivos para continuar."; color = Accent; }
+            else if (fresh) { state = "Primeira instalação"; hint = "Baixe o port para a sua placa de vídeo. Depois, escolha a pasta do jogo."; color = Accent; }
+            else if (problem != null) { state = "Configuração do jogo"; hint = problem; color = Accent; }
+            else if (action == "Preparar cache") { state = "Primeira preparação"; hint = "Prepare os pipelines da sua placa antes da primeira partida."; color = Accent; }
+            else if (compilerAvailable) { hint = "O preparador offline está disponível. Você já pode jogar."; }
+            cover.SetContext(state,hint,color);
+            profileChoice.Visible = !fresh && !recovery && problem == null && !workingCache && !running && !installing;
+            homeShortcut.Visible = !fresh && !recovery && problem == null && !installing && !workingCache;
+            homeShortcut.Left = running ? 228 : 410;
+            homeShortcut.Text = running ? "Ver logs da sessão" : compilerAvailable ? "Ver preparador" : "Ajustes rápidos";
+        }
+        play.Text=workingCache ? "Acompanhar cache" : running ? closePending ? "Fechando…" : closeRequested ? "Opções de saída" : "■   Fechar jogo" :
             idle ? action : session!=null && !preparing ? "Iniciando…" : "Aguarde";
         play.AccessibleName=play.Text.Trim('▶','■',' ');
-        play.Enabled=running ? !closePending && !recordingCatalog : idle && (!(fresh || recovery) || updateSession == null);
+        play.Enabled=workingCache || (running ? !closePending && !recordingCatalog : idle && (!(fresh || recovery) || updateSession == null));
         if(elapsedLabel!=null) elapsedLabel.Text=running ? "Em execução   ·   "+(DateTime.UtcNow-gameStart).ToString(@"hh\:mm\:ss") : "";
     }
 

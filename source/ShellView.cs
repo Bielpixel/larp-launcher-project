@@ -12,7 +12,7 @@ internal sealed partial class Launcher
     private static readonly Color Line = Color.FromArgb(67, 54, 63);
     private static readonly Color Mint = Color.FromArgb(144, 220, 193);
     private static readonly Color Paper = Color.FromArgb(251, 246, 242);
-    private readonly string[] pageNames = { "Biblioteca", "Cache de shaders", "Atualizações", "Configurações", "Sistema e logs", "Prévia dos logs", "Atividade desta sessão", "Histórico de atualizações", "Versões do projeto" };
+    private readonly string[] pageNames = { "Biblioteca", "Cache de shaders", "Atualizações", "Configurações", "Sistema e logs", "Prévia dos logs", "Atividade desta sessão", "Histórico de atualizações", "Versões do projeto", "Buscar no launcher" };
     private readonly Label pageTitle = MakeLabel("", 22, Paper, true);
     private SummaryTile versionTile;
     private readonly Button releaseChip = MakeButton("Atualizações", 195, false);
@@ -20,6 +20,19 @@ internal sealed partial class Launcher
     private Button notes;
     private Label releaseHeadline, releaseDetail, releaseMeta, cacheSummary, cacheHistory, packageInfo;
     private Artwork cover;
+    private Button homeShortcut;
+    private Action goBack;
+    private TextBox navigationSearch;
+    private void OpenSearch()
+    {
+        navigatePage(9); navigationSearch.Focus(); navigationSearch.SelectAll();
+    }
+    protected override bool ProcessCmdKey(ref Message msg, Keys keys)
+    {
+        if (keys == (Keys.Control | Keys.K) && navigationSearch != null) { OpenSearch(); return true; }
+        if (keys == (Keys.Alt | Keys.Left) && goBack != null) { goBack(); return true; }
+        return base.ProcessCmdKey(ref msg,keys);
+    }
     private NavButton updateNav;
 
     private sealed class CanvasPanel : Panel
@@ -81,6 +94,7 @@ internal sealed partial class Launcher
         }
         internal void SetSummary(string value, string detail)
         {
+            if (this.value == value && this.detail == detail) return;
             this.value = value; this.detail = detail;
             AccessibleDescription = value + ". " + detail;
             Invalidate();
@@ -108,8 +122,17 @@ internal sealed partial class Launcher
         private readonly Bitmap art;
         private Bitmap backdrop;
         internal string Section;
+        private string state = "Biblioteca", hint = "";
+        private Color stateColor = Accent;
+        internal void SetContext(string text, string detail, Color color)
+        {
+            if (state == text && hint == detail && stateColor == color) return;
+            state = text; hint = detail; stateColor = color;
+            AccessibleDescription = state + ". " + hint;
+            Invalidate();
+        }
         internal int ChoiceHeight;
-        internal int TitleTop { get { return Math.Max(16,(Height-220-ChoiceHeight)/2); } }
+        internal int TitleTop { get { return Math.Max(10,Math.Min((Height-248)/2,Height-250-ChoiceHeight)); } }
         internal Artwork()
         {
             DoubleBuffered = true; ResizeRedraw = true; AccessibleName = "Grand Theft Auto VI";
@@ -129,6 +152,13 @@ internal sealed partial class Launcher
                 using(var fade=new LinearGradientBrush(ClientRectangle,Color.FromArgb(152,19,12,23),Color.FromArgb(0,19,12,23),0f)) {
                     painter.InterpolationMode=InterpolationMode.HighQualityBilinear;
                     painter.DrawImage(art,(Width-w)*.55f,(Height-h)*.52f,w,h);
+                    if (Section == null) {
+                        fade.InterpolationColors = new ColorBlend {
+                            Positions = new float[] { 0, .39f, .78f, 1 },
+                            Colors = new Color[] { Color.FromArgb(232,24,16,28), Color.FromArgb(163,30,17,31),
+                                Color.FromArgb(24,33,18,31), Color.Transparent }
+                        };
+                    }
                     painter.FillRectangle(fade,ClientRectangle);
                 }
             }
@@ -138,8 +168,12 @@ internal sealed partial class Launcher
             using (var face = new Font("Segoe UI Black", Section == null ? 54 : 23, FontStyle.Bold))
             using (var eyebrow = new Font("Consolas", 9))
             {
-                DrawLineOfText(g, Section == null ? "BIBLIOTECA   /   WINDOWS" : "LARP CITY   /   WINDOWS", eyebrow, Paper,
-                    new Rectangle(left, anchor, Width - 60, 22));
+                if (Section == null) {
+                    using (var brush = new SolidBrush(stateColor)) g.FillEllipse(brush, left, anchor + 8, 7, 7);
+                    DrawLineOfText(g, state.ToUpperInvariant(), eyebrow, stateColor, new Rectangle(left+16, anchor, Width-80, 22));
+                    using (var body = new Font("Segoe UI", 11))
+                        DrawLineOfText(g, hint, body, Paper, new Rectangle(left,anchor+162,Width-left*2,28));
+                } else DrawLineOfText(g, "LARP CITY   /   WINDOWS", eyebrow, Paper, new Rectangle(left,anchor,Width-60,22));
                 DrawLineOfText(g, Section ?? "Grand Theft", face, Paper, new Rectangle(left, anchor + 23, Width - 60, Section == null ? 75 : 49));
                 if (Section == null) DrawLineOfText(g, "Auto VI", face, Paper, new Rectangle(left, anchor + 88, Width - 60, 75));
             }
@@ -175,6 +209,10 @@ internal sealed partial class Launcher
         releaseChip.TextAlign = ContentAlignment.MiddleCenter; releaseChip.Padding = Padding.Empty;
         releaseChip.Font = new Font("Segoe UI Semibold", 9);
         releaseChip.Click += delegate { navigatePage(2); }; header.Controls.Add(releaseChip);
+        var searchButton = MakeButton("Buscar   Ctrl K", 132, false);
+        searchButton.TextAlign = ContentAlignment.MiddleCenter; searchButton.Padding = Padding.Empty;
+        searchButton.AccessibleName = "Buscar no launcher (Ctrl K)";
+        searchButton.Click += delegate { OpenSearch(); }; header.Controls.Add(searchButton);
         var minimize = HeaderButton(header, "−", "Minimizar", delegate { WindowState = FormWindowState.Minimized; });
         var maximize = HeaderButton(header, "□", "Maximizar ou restaurar", ToggleMaximize);
         var close = HeaderButton(header, "×", "Fechar launcher", Close);
@@ -182,7 +220,12 @@ internal sealed partial class Launcher
             int right = header.ClientSize.Width - 8;
             close.SetBounds(right - 40, 9, 40, 38); maximize.SetBounds(right - 83, 9, 39, 38); minimize.SetBounds(right - 126, 9, 39, 38);
             releaseChip.SetBounds(right - 323, 12, 185, 32);
-            releaseChip.Visible = releaseChip.Left > nav[3].Right + 5;
+            releaseChip.Visible = releaseChip.Left > nav[3].Right + 95;
+            int edge = releaseChip.Visible ? releaseChip.Left - 8 : minimize.Left - 8;
+            int room = Math.Min(132,edge-nav[3].Right-7);
+            searchButton.Visible = room >= 65;
+            searchButton.Text = room >= 118 ? "Buscar   Ctrl K" : "Buscar";
+            searchButton.SetBounds(edge-Math.Max(1,room),12,Math.Max(1,room),32);
         };
         header.Resize += delegate { placeHeader(); }; placeHeader();
 
@@ -206,13 +249,26 @@ internal sealed partial class Launcher
 
         editor = new ConfigEditor(this);
         var pages = new Control[] { BuildHome(), BuildCachePage(), BuildReleasePage(), editor, BuildSystemPanel(),
-            BuildLogPage(), BuildActivityPage(), BuildHistoryPage(false), BuildHistoryPage(true) };
+            BuildLogPage(), BuildActivityPage(), BuildHistoryPage(false), BuildHistoryPage(true), BuildNavigationSearch() };
         var deck = new CanvasPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         var banner = new Artwork { Section = "Biblioteca", Dock = DockStyle.Top, Height = 96 };
         Round(banner, 12);
+        var back = MakeButton("←   Voltar", 104, false);
+        back.TextAlign = ContentAlignment.MiddleCenter; back.Padding = Padding.Empty;
+        back.AccessibleDescription = "Voltar à tela anterior (Alt + seta para a esquerda)";
+        back.Click += delegate { if (goBack != null) goBack(); };
+        banner.Controls.Add(back);
+        banner.Resize += delegate { back.SetBounds(banner.Width-125, 27, 104, 38); };
         var tabs = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 45, Padding = new Padding(26,2,0,0), WrapContents = false };
         host.Controls.Add(deck); host.Controls.Add(tabs); host.Controls.Add(banner);
         foreach (Control page in pages) { page.Visible = false; page.Dock = DockStyle.None; deck.Controls.Add(page); }
+        var history = new System.Collections.Generic.Stack<int>();
+        bool returning = false;
+        goBack = delegate {
+            if (history.Count == 0) return;
+            returning = true;
+            try { navigatePage(history.Pop()); } finally { returning = false; }
+        };
         int active = -1; var motion = new Stopwatch();
         Action place = delegate {
             if (active < 0) return;
@@ -228,6 +284,8 @@ internal sealed partial class Launcher
         navigatePage = page =>
         {
             if (active == page) return;
+            if (page == 0) history.Clear();
+            else if (active >= 0 && !returning) history.Push(active);
             bool animate = interactive && active >= 0 && SystemInformation.IsMenuAnimationEnabled;
             navigationTimer.Stop();
             if (active >= 0) pages[active].Hide();
@@ -251,7 +309,7 @@ internal sealed partial class Launcher
                 }
             }
             tabs.ResumeLayout(); host.PerformLayout(); place(); pages[page].Show();
-            int selected = sys ? 2 : releases ? 3 : page==3 ? 1 : 0;
+            int selected = page == 9 ? -1 : sys ? 2 : releases ? 3 : page==3 ? 1 : 0;
             for(int i=0;i<nav.Length;i++){nav[i].Current=i==selected;nav[i].Invalidate();}
             if(animate){pages[page].Left+=12;motion.Restart();navigationTimer.Start();}
             if(page==0 || page==1) RefreshDashboard();
@@ -261,7 +319,7 @@ internal sealed partial class Launcher
             if(page==7) RememberVersion(false);
             if(page==7 || page==8) RefreshHistory();
         };
-        LoadPreferences(); navigatePage(0); RefreshReleaseView(); UpdatePlayButton();
+        ReadLastSession(); LoadPreferences(); navigatePage(0); RefreshReleaseView(); UpdatePlayButton();
         Shown += delegate { if (NeedsInitialCache()) CheckCacheReadiness(); };
         Shown += delegate {
             RefreshHardware();
@@ -271,6 +329,56 @@ internal sealed partial class Launcher
         };
         activityTimer.Tick += delegate { DetectExternalSession(); };
         releaseTimer.Tick += delegate { if (autoCheck.Checked && session == null && !appApplying) { QueryAppUpdate(false); if (!NeedsPortInstallation()) StartUpdate(false); } };
+    }
+
+    private Control BuildNavigationSearch()
+    {
+        var panel = new Panel { Padding = new Padding(16), BackColor = Surface };
+        Round(panel,12);
+        navigationSearch = new TextBox { Font = new Font("Segoe UI",13), BackColor = Rail,
+            ForeColor = Paper, BorderStyle = BorderStyle.None, Dock = DockStyle.Fill,
+            AccessibleName = "Pesquisar telas e recursos" };
+        var input = new Panel { Dock = DockStyle.Top, Height = 43, BackColor = Rail, Padding = new Padding(12,8,12,6) };
+        Round(input,8); input.Controls.Add(navigationSearch);
+        var results = new ListBox { BackColor = Surface, ForeColor = Paper, Font = new Font("Segoe UI",11),
+            AccessibleName = "Resultados da busca" };
+        StyleList(results); results.ItemHeight = 34;
+        var scroll = new ScrollFrame(results) { Dock = DockStyle.Fill };
+        var count = MakeLabel("",9,Muted); count.Dock=DockStyle.Top; count.Height=32; count.AutoSize=false;
+        count.TextAlign=ContentAlignment.MiddleLeft;
+        panel.Controls.Add(scroll); panel.Controls.Add(count); panel.Controls.Add(input);
+        string[] labels = { "Biblioteca", "Cache de shaders · instalar preparador e compilar pipelines", "Atualizações do port e do launcher",
+            "Ajustes rápidos", "Hardware e diagnóstico", "Prévia dos logs ao vivo", "Atividade desta sessão",
+            "Histórico de atualizações", "Versões do port para instalar", "Pasta do jogo · detectar e configurar caminhos",
+            "Gráficos", "Controles do jogo" };
+        int[] pages = { 0,1,2,3,4,5,6,7,8,3,3,3 };
+        var compare = System.Globalization.CultureInfo.GetCultureInfo("pt-BR").CompareInfo;
+        Action filter = delegate {
+            results.BeginUpdate(); results.Items.Clear();
+            string query=navigationSearch.Text.Trim();
+            foreach (string label in labels)
+                if (compare.IndexOf(label,query,System.Globalization.CompareOptions.IgnoreCase |
+                    System.Globalization.CompareOptions.IgnoreNonSpace) >= 0) results.Items.Add(label);
+            if (results.Items.Count > 0) results.SelectedIndex=0;
+            results.EndUpdate();
+            count.Text = results.Items.Count == 0 ? "Nenhum resultado. Tente outra palavra." : results.Items.Count + " resultado(s)   ·   Enter para abrir";
+        };
+        Action open = delegate {
+            int index=Array.IndexOf(labels,results.SelectedItem as string);
+            if (index < 0) return;
+            if (pages[index] == 3) OpenConfigGroup(index == 9 ? "Caminhos" : index == 10 ? "Gráficos" : index == 11 ? "Controles" : "Ajustes rápidos");
+            else navigatePage(pages[index]);
+        };
+        navigationSearch.TextChanged += delegate { filter(); };
+        navigationSearch.KeyDown += delegate(object sender,KeyEventArgs e) {
+            if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress=true; open(); }
+            if ((e.KeyCode == Keys.Down || e.KeyCode == Keys.Up) && results.Items.Count > 0) {
+                e.SuppressKeyPress=true; results.SelectedIndex=Math.Max(0,Math.Min(results.Items.Count-1,results.SelectedIndex+(e.KeyCode==Keys.Down?1:-1)));
+            }
+        };
+        results.KeyDown += delegate(object sender,KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress=true; open(); } };
+        results.MouseClick += delegate(object sender,MouseEventArgs e) { if (e.Button==MouseButtons.Left && results.IndexFromPoint(e.Location)>=0) open(); };
+        filter(); return panel;
     }
 
     private Control BuildHome()
@@ -283,12 +391,22 @@ internal sealed partial class Launcher
         profileChoice.Items.AddRange(new object[]{"Xbox Series S","Xbox Series X"});
         profileChoice.AccessibleName="Perfil de execução";profileChoice.SelectedIndex=0;
         play.Text="▶   Jogar";play.Font=new Font("Segoe UI",12,FontStyle.Bold); play.AccessibleName="Jogar";
-        cover.Controls.Add(play);cover.Controls.Add(profileChoice);
+        homeShortcut = MakeButton("Ajustes rápidos", 160, false);
+        homeShortcut.TextAlign = ContentAlignment.MiddleCenter;
+        homeShortcut.Padding = Padding.Empty;
+        homeShortcut.Click += delegate {
+            if (gameProcess != null) navigatePage(5);
+            else if (compilerAvailable) navigatePage(1);
+            else OpenConfigGroup("Ajustes rápidos");
+        };
+        Round(homeShortcut,9); Round(play,9);
+        cover.Controls.Add(play);cover.Controls.Add(profileChoice);cover.Controls.Add(homeShortcut);
         intro.BackColor=Color.FromArgb(43,32,43); intro.Padding=new Padding(6,3,6,3); Round(intro,7);
         Action placeLaunch = delegate {
             cover.ChoiceHeight = profileChoice.Height - ChoiceField.ClosedHeight;
-            int y=cover.TitleTop+171;
+            int y=cover.TitleTop+198;
             play.SetBounds(37,y,175,44);profileChoice.SetBounds(228,y+6,168,profileChoice.Height);
+            homeShortcut.SetBounds(gameProcess != null ? 228 : 410,y+6,164,32);
             cover.Invalidate();
         };
         cover.Resize += delegate { placeLaunch(); };
@@ -299,7 +417,7 @@ internal sealed partial class Launcher
         var tiles=new[]{dashboardCache,dashboardHardware,versionTile};
         for(int i=0;i<tiles.Length;i++){tiles[i].Margin=new Padding(8,8,8,6); Round(tiles[i],12); grid.Controls.Add(tiles[i],i,1);}
         dashboardCache.Click+=delegate{navigatePage(1);};dashboardHardware.Click+=delegate{navigatePage(4);};
-        versionTile.Click+=delegate{navigatePage(7);};
+        versionTile.Click+=delegate{navigatePage(releaseState == "available" || NeedsPortInstallation() || releaseState == "recovery" ? 2 : 7);};
         return grid;
     }
 
