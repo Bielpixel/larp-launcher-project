@@ -83,7 +83,38 @@ internal sealed partial class Launcher
     private sealed class SummaryTile : Button
     {
         private readonly string title, icon;
-        private string value = "", detail = "";
+        private string value = "", detail = "", liveValue, liveDetail;
+        private CacheProgressBar miniBar;
+        internal void ShowQueue(string phase, long pending, long total)
+        {
+            if (miniBar == null) {
+                miniBar = new CacheProgressBar { Maximum = 1000, TabStop = false, BackColor = Surface };
+                miniBar.Click += delegate { PerformClick(); };
+                Controls.Add(miniBar);
+            }
+            miniBar.SetBounds(22, Height - 10, Math.Max(1, Width - 44), 5);
+            miniBar.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            bool measured = total > 0 && pending >= 0 && pending <= total;
+            miniBar.Style = measured ? ProgressBarStyle.Continuous : ProgressBarStyle.Marquee;
+            miniBar.Visible = true;
+            liveValue = phase;
+            liveDetail = pending < 0 ? "Lendo a fila de pipelines…" :
+                pending.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) + " pipelines pendentes";
+            if (measured) {
+                miniBar.Value = (int)(1000.0 * (total - pending) / total);
+                liveValue += "  ·  " + (miniBar.Value / 10) + "%";
+            }
+            AccessibleDescription = liveValue + ". " + liveDetail;
+            Invalidate();
+        }
+        internal void HideQueue()
+        {
+            if (liveValue == null) return;
+            liveValue = liveDetail = null;
+            miniBar.Visible = false;
+            AccessibleDescription = value + ". " + detail;
+            Invalidate();
+        }
         internal SummaryTile(string title, string icon)
         {
             this.title = title; this.icon = icon;
@@ -96,7 +127,7 @@ internal sealed partial class Launcher
         {
             if (this.value == value && this.detail == detail) return;
             this.value = value; this.detail = detail;
-            AccessibleDescription = value + ". " + detail;
+            if (liveValue == null) AccessibleDescription = value + ". " + detail;
             Invalidate();
         }
         protected override void OnPaint(PaintEventArgs e)
@@ -110,9 +141,9 @@ internal sealed partial class Launcher
                 DrawLineOfText(g,title,label,Muted,new Rectangle(left+26,top,Width-left-54,20));
             DrawGlyph(g,"\uE8A7",10,over ? Accent : Muted,new Rectangle(Width-35,top,20,20));
             using (var face = new Font("Segoe UI Semibold",15))
-                DrawLineOfText(g,value,face,Paper,new Rectangle(left,top+20,Width-left-8,30));
+                DrawLineOfText(g,liveValue ?? value,face,Paper,new Rectangle(left,top+20,Width-left-8,30));
             using (var caption = new Font("Segoe UI",9))
-                DrawLineOfText(g,detail,caption,Muted,new Rectangle(left,top+51,Width-left-8,18));
+                DrawLineOfText(g,liveDetail ?? detail,caption,Muted,new Rectangle(left,top+51,Width-left-8,18));
             if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -3, -3), Paper, Surface);
         }
     }

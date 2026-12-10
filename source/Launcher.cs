@@ -83,7 +83,8 @@ internal sealed partial class Launcher : Form
 
     private readonly CacheProgressBar cacheProgress = new CacheProgressBar();
     private readonly CheckBox intro = new CheckBox { Text = "Mostrar introdução", AutoSize = true, ForeColor = Muted };
-    private long cacheTotal;
+    private long cacheTotal, initialQueueTotal;
+    private static readonly Regex InitialQueue = new Regex(@"\bqueued=(\d+)\s+quad_mask_variants=(\d+)", RegexOptions.Compiled);
     private long cachePending = -1, estimateBaseline = -1;
     private TimeSpan estimateSampleAt, cacheProgressAt;
     private double pipelinesPerSecond;
@@ -538,6 +539,8 @@ internal sealed partial class Launcher : Form
             logOffset = 0;
             unfinished = "";
             ready = false;
+            initialQueueTotal = 0;
+            dashboardCache.HideQueue();
             preparing = cacheOnly;
             recordingCatalog = captureCatalog;
             catalogRetry = retry;
@@ -550,6 +553,7 @@ internal sealed partial class Launcher : Form
             {
                 cacheProgress.Visible = true;
                 cacheTotal = 0;
+                dashboardCache.ShowQueue("Preparação offline", -1, 0);
                 cachePending = estimateBaseline = -1;
                 estimateSampleAt = cacheProgressAt = TimeSpan.Zero;
                 pipelinesPerSecond = 0;
@@ -717,6 +721,7 @@ internal sealed partial class Launcher : Form
         int exit = session.ExitCode;
         session.Dispose();
         session = null;
+        dashboardCache.HideQueue();
         if (recordingCatalog)
         {
             recordingCatalog = false;
@@ -784,6 +789,7 @@ internal sealed partial class Launcher : Form
             ReadLog(Path.Combine(root, "logs", "play.log"));
         }
 
+        dashboardCache.HideQueue();
         if (forcedSession) { forcedSession = false; status.Text = "Sessão encerrada pelo launcher."; }
         else if (exit != 0)
             status.Text = "O Larp encerrou com erro (" + exit + "). Consulte logs\\play.log.";
@@ -845,6 +851,7 @@ internal sealed partial class Launcher : Form
                 if (cacheTotal > 0 && long.TryParse(parts[1], out pending))
                 {
                     cachePending = pending;
+                    dashboardCache.ShowQueue("Preparação offline", pending, cacheTotal);
                     cacheProgress.Style = ProgressBarStyle.Continuous;
                     cacheProgress.Value = (int)Math.Max(0, Math.Min(1000, 1000.0 * (cacheTotal - pending) / cacheTotal));
                 }
@@ -853,6 +860,7 @@ internal sealed partial class Launcher : Form
             if (parts[0] == "offline-done" && parts.Length == 6)
             {
                 ready = true;
+                dashboardCache.HideQueue();
                 cacheProgress.Style = ProgressBarStyle.Continuous;
                 cacheProgress.Value = 1000;
                 status.Text = parts[1] + " processados · " + parts[2] + " novos · " +
@@ -868,13 +876,26 @@ internal sealed partial class Launcher : Form
         if (line.Contains("pipelines: every queued one is made, the title gets its input"))
         {
             ready = true;
+            dashboardCache.HideQueue();
             status.Text = "A fila inicial de pipelines terminou. O jogo está pronto para receber comandos.";
             return;
         }
 
+        if (line.Contains("are queued")) {
+            Match queue = InitialQueue.Match(line);
+            long queued, variants;
+            if (queue.Success && long.TryParse(queue.Groups[1].Value, out queued) &&
+                long.TryParse(queue.Groups[2].Value, out variants) && queued <= long.MaxValue - variants) {
+                initialQueueTotal = queued + variants;
+                if (initialQueueTotal > 0) dashboardCache.ShowQueue("Preparando no jogo", initialQueueTotal, initialQueueTotal);
+            }
+        }
         Match count = Pending.Match(line);
-        if (count.Success)
+        long remaining;
+        if (count.Success && long.TryParse(count.Groups[1].Value, out remaining)) {
+            if (remaining > 0 || initialQueueTotal > 0) dashboardCache.ShowQueue("Preparando no jogo", remaining, initialQueueTotal);
             status.Text = "Pipelines iniciais pendentes: " + count.Groups[1].Value +
                 ". Aguarde a liberação dos controles na janela do jogo.";
+        }
     }
 }
