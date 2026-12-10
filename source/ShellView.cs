@@ -225,7 +225,7 @@ internal sealed partial class Launcher
         var brand = MakeLabel("◢ LARP", 18, Accent, true);
         brand.Location = new Point(29, 12); header.Controls.Add(brand); EnableDrag(brand);
 
-        int[] destinations = { 0, 3, 4, 7 };
+        int[] destinations = { 0, 3, 4, 2 };
         string[] titles = { "Biblioteca", "Configurações", "Sistema e logs", "Atualizações" };
         var nav = new NavButton[titles.Length];
         int x = 153;
@@ -329,8 +329,8 @@ internal sealed partial class Launcher
             while(tabs.Controls.Count > 0) tabs.Controls[0].Dispose();
             tabs.Visible = sys || releases;
             if (tabs.Visible) {
-                var ids = sys ? new[]{4,5,6} : new[]{7,8,2};
-                var labels = sys ? new[]{"Visão geral","Prévia dos logs","Atividade"} : new[]{"Histórico deste PC","Versões do projeto","Verificar atualização"};
+                var ids = sys ? new[]{4,5,6} : new[]{2,7,8};
+                var labels = sys ? new[]{"Visão geral","Prévia dos logs","Atividade"} : new[]{"Verificar atualização","Histórico deste PC","Versões do projeto"};
                 for(int i=0;i<ids.Length;i++) {
                     int target=ids[i]; var button=MakeButton(labels[i], 153, false);
                     button.Width = target == 2 ? 176 : 153; button.TextAlign = ContentAlignment.MiddleCenter;
