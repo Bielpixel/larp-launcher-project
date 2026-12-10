@@ -35,7 +35,7 @@ function Resolve-GeneratedCompiler([string]$Root, [string]$RuntimeHash, [switch]
         throw 'Ainda não há um compilador verificável para a assinatura deste runtime. Você pode jogar normalmente.'
     }
     $digest = $Matches[1]
-    if ($InspectOnly) { return $name }
+    if ($InspectOnly) { return $null }
     $tmp = $dest + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
     try {
         $ProgressPreference = 'SilentlyContinue'

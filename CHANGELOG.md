@@ -1,8 +1,12 @@
 # Histórico do Larp Launcher Cinema
 
-A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.5.3**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
+A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.5.4**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
+
+## 1.5.4 — Instalação explícita do preparador
+
+A tela de cache identifica a dependência ausente e oferece **Instalar preparador** quando existe um download compatível. A instalação verifica o SHA-256, preserva os logs da preparação e exibe o nome do executável instalado. **Preparar cache** inicia a compilação em uma ação separada.
 
 ## 1.5.3 — Compiladores automáticos e detecção da GPU
 

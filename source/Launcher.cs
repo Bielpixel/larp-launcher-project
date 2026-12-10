@@ -108,7 +108,7 @@ internal sealed partial class Launcher : Form
         BackColor = Background;
         BuildInterface();
         play.Click += delegate { RunPrimaryAction(); };
-        prepare.Click += delegate { if (session != null && (preparing || recordingCatalog)) StopPreparation(); else if (externalCachePid != 0) StopExternalPreparation(); else StartSession(true); };
+        prepare.Click += delegate { if (session != null && (preparing || recordingCatalog)) StopPreparation(); else if (externalCachePid != 0) StopExternalPreparation(); else if (compilerAvailable) InstallCompiler(); else StartSession(true); };
         check.Click += delegate { StartUpdate(false); };
         update.Click += delegate { StartUpdate(true); };
         timer.Tick += delegate { PollSession(); };
@@ -509,8 +509,8 @@ internal sealed partial class Launcher : Form
     private void RefreshPrepareButton()
     {
         bool active = (session != null && (preparing || recordingCatalog)) || externalCachePid != 0;
-        prepare.Text = stoppingPreparation ? "Parando…" : active ? "Parar preparação" : "Preparar cache";
-        prepare.Enabled = active ? !stoppingPreparation : cacheCompatible && session == null &&
+        prepare.Text = stoppingPreparation ? "Parando…" : active ? "Parar preparação" : installingCompiler ? "Instalando…" : compilerAvailable ? "Instalar preparador" : "Preparar cache";
+        prepare.Enabled = active ? !stoppingPreparation : (compilerAvailable || cacheCompatible) && !installingCompiler && session == null &&
             !installing && externalActivity.Length == 0;
     }
 

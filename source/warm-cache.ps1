@@ -1,18 +1,17 @@
-﻿param([Parameter(Mandatory = $true)][string]$LarpRoot, [ValidateSet(0,2,4,6,8)][int]$Workers = 0, [switch]$Inspect)
+﻿param([Parameter(Mandatory = $true)][string]$LarpRoot, [ValidateSet(0,2,4,6,8)][int]$Workers = 0, [switch]$Inspect, [switch]$InstallCompiler)
 $ErrorActionPreference = 'Stop'
-if ($Inspect) { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
+if ($Inspect -or $InstallCompiler) { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
 $stdout = Join-Path $PSScriptRoot 'offline-cache.log'
 $stderr = Join-Path $PSScriptRoot 'offline-cache.err.log'
 try {
-    if (!$Inspect) { [IO.File]::WriteAllText($stdout, [string]::Empty) }
-    $location = Join-Path $LarpRoot 'game-dir.txt'
-    $gameDir = if ([IO.File]::Exists($location)) { [IO.File]::ReadAllText($location).Trim() }
-    if (-not $gameDir -or -not [IO.File]::Exists((Join-Path $gameDir 'game_scarlett_master.exe'))) {
-        throw 'Selecione a pasta do jogo em Configurações > Caminhos.'
-    }
+    if (!$Inspect -and !$InstallCompiler) { [IO.File]::WriteAllText($stdout, [string]::Empty) }
     $bin = Join-Path $LarpRoot 'bin'
     if (-not [IO.File]::Exists((Join-Path $bin 'larp.exe'))) { throw 'O executável oficial bin\larp.exe está ausente.' }
-    if (-not [IO.File]::Exists((Join-Path $bin 'D3D12\D3D12Core.dll'))) { throw 'O DirectX Agility SDK da instalação está incompleto.' }
+    if ($InstallCompiler) {
+        $lock = [Threading.Mutex]::new($false, 'Local\LarpLauncher.Update')
+        try { $locked = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
+        if (!$locked) { throw 'Outra operação está em andamento. Tente instalar novamente em instantes.' }
+    }
     $officialHash = (Get-FileHash -LiteralPath (Join-Path $bin 'larp.exe') -Algorithm SHA256).Hash
     $runtimeName = switch ($officialHash) {
         '93F99170C67E48DADA1B1025A0C9976BA0FA09DF072A05520721249E5DE261DF' { 'larp-offline.exe' }
@@ -27,10 +26,24 @@ try {
         . (Join-Path $PSScriptRoot 'generated-compiler.ps1')
         $runtimeName = Resolve-GeneratedCompiler $LarpRoot $officialHash -InspectOnly:$Inspect
     }
+    if ($Inspect -and !$runtimeName) {
+        'AVAILABLE|Preparador não instalado. Há uma versão compatível para baixar.'
+        exit 0
+    }
     $runtime = Join-Path $bin $runtimeName
-    if (!($generated -and $Inspect) -and !(Test-Path -LiteralPath $runtime -PathType Leaf)) {
+    if (!(Test-Path -LiteralPath $runtime -PathType Leaf)) {
         throw 'O compilador offline compatível não foi encontrado na pasta bin.'
     }
+    if ($InstallCompiler) {
+        "OK|Preparador instalado: bin\$runtimeName"
+        exit 0
+    }
+    $location = Join-Path $LarpRoot 'game-dir.txt'
+    $gameDir = if ([IO.File]::Exists($location)) { [IO.File]::ReadAllText($location).Trim() }
+    if (-not $gameDir -or -not [IO.File]::Exists((Join-Path $gameDir 'game_scarlett_master.exe'))) {
+        throw 'Preparador instalado. Selecione a pasta do jogo em Configurações > Caminhos.'
+    }
+    if (-not [IO.File]::Exists((Join-Path $bin 'D3D12\D3D12Core.dll'))) { throw 'O DirectX Agility SDK da instalação está incompleto.' }
     $matchManifest = $runtimeName -ne 'larp-offline.exe'
     if ($matchManifest) {
         # Reuse only the configuration portion of the official script, before it opens logs or starts a process.
@@ -39,8 +52,7 @@ try {
         if (-not $boundary.Success) { throw 'O script oficial mudou e o launcher não pode alinhar a configuração do cache.' }
     }
     if ($Inspect) {
-        if ($generated) { 'OK|Preparador automático disponível. A preparação verifica o arquivo antes de usar.' }
-        else { 'OK|Compilador compatível. Jogo, runtime e DirectX encontrados.' }
+        "OK|Preparador instalado: bin\$runtimeName"
         exit 0
     }
     if ($matchManifest) {
@@ -61,7 +73,10 @@ try {
         -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     exit $p.ExitCode
 } catch {
-    if ($Inspect) { "ERRO|$($_.Exception.Message)"; exit 1 }
+    if ($Inspect -or $InstallCompiler) { "ERRO|$($_.Exception.Message)"; exit 1 }
     "ERRO|$($_.Exception.Message)" | Set-Content -LiteralPath $stderr -Encoding UTF8
     exit 1
+} finally {
+    if ($locked) { $lock.ReleaseMutex() }
+    if ($lock) { $lock.Dispose() }
 }

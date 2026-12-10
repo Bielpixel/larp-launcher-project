@@ -17,6 +17,7 @@ internal sealed partial class Launcher
     private Button verifyCache;
     private Label cacheReadiness;
     private bool cacheCompatible;
+    private bool compilerAvailable, installingCompiler;
     private int probeGeneration;
     private readonly Queue<string> activityLines = new Queue<string>();
 
@@ -30,6 +31,8 @@ internal sealed partial class Launcher
 
     private async void CheckCacheReadiness(bool startAfterCheck = false)
     {
+        if (installingCompiler) return;
+        compilerAvailable = false;
         int generation = ++probeGeneration;
         cacheCompatible = false;
         verifyCache.Enabled = false;
@@ -37,11 +40,12 @@ internal sealed partial class Launcher
         cacheReadiness.ForeColor = Muted;
         cacheReadiness.Text = "Verificando jogo, DirectX e assinatura do runtime…";
         string result;
-        try { result = await Task.Run((Func<string>)InspectCache); }
+        try { result = await Task.Run(() => RunCompilerCommand(false)); }
         catch (Exception) { result = "Falha ao consultar o auxiliar de cache. Confira os arquivos do launcher."; }
         if (generation != probeGeneration || IsDisposed || Disposing) return;
         cacheCompatible = result.StartsWith("OK|", StringComparison.Ordinal);
-        cacheReadiness.Text = cacheCompatible ? result.Substring(3) : result;
+        compilerAvailable = result.StartsWith("AVAILABLE|", StringComparison.Ordinal);
+        cacheReadiness.Text = compilerAvailable ? result.Substring(10) : cacheCompatible ? result.Substring(3) : result;
         cacheReadiness.ForeColor = cacheCompatible ? Mint : Accent;
         verifyCache.Enabled = true;
         UpdatePlayButton();
@@ -53,12 +57,37 @@ internal sealed partial class Launcher
         }
     }
 
-    private string InspectCache()
+    private async void InstallCompiler()
+    {
+        if (!compilerAvailable || installingCompiler || installing || session != null) return;
+        installingCompiler = true;
+        ++probeGeneration;
+        verifyCache.Enabled = false;
+        RefreshPrepareButton();
+        cacheReadiness.ForeColor = Muted;
+        cacheReadiness.Text = "Baixando e verificando o preparador…";
+        string result;
+        try { result = await Task.Run(() => RunCompilerCommand(true)); }
+        catch (Exception ex) { result = "Falha ao instalar o preparador. " + ex.Message; }
+        if (IsDisposed || Disposing) return;
+        installingCompiler = false;
+        if (result.StartsWith("OK|", StringComparison.Ordinal)) {
+            status.Text = result.Substring(3);
+            CheckCacheReadiness();
+        } else {
+            cacheReadiness.ForeColor = Accent;
+            cacheReadiness.Text = result;
+            verifyCache.Enabled = true;
+            RefreshPrepareButton();
+        }
+    }
+
+    private string RunCompilerCommand(bool install)
     {
         string script = Path.Combine(root, "launcher", "warm-cache.ps1");
         if (!File.Exists(script)) return "Falta o auxiliar launcher\\warm-cache.ps1.";
         var info = new ProcessStartInfo(PowerShellPath(), "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" +
-            script + "\" -LarpRoot \"" + root.TrimEnd('\\') + "\" -Inspect")
+            script + "\" -LarpRoot \"" + root.TrimEnd('\\') + "\"" + (install ? " -InstallCompiler" : " -Inspect"))
         {
             WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8
@@ -67,14 +96,14 @@ internal sealed partial class Launcher
         {
             var output = process.StandardOutput.ReadToEndAsync();
             var errors = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(15000))
+            if (!process.WaitForExit(install ? 210000 : 15000))
             {
                 process.Kill();
                 return "A verificação demorou mais que o esperado. Clique em Verificar instalação.";
             }
             string value = output.GetAwaiter().GetResult().Trim();
             errors.GetAwaiter().GetResult();
-            if (process.ExitCode == 0 && value.StartsWith("OK|")) return value;
+            if (process.ExitCode == 0 && (value.StartsWith("OK|") || value.StartsWith("AVAILABLE|"))) return value;
             if (value.StartsWith("ERRO|")) return value.Substring(5);
             return "Verificação indisponível. Confira se o auxiliar de cache acompanha esta versão do launcher.";
         }
