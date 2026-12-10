@@ -66,13 +66,12 @@ jobs:
           KEY: ${{ fromJSON(inputs.item).key }}
           DIGEST: ${{ fromJSON(inputs.item).digest }}
           RUNTIME: ${{ needs.build.outputs.runtime }}
-          COMMIT: ${{ github.sha }}
         run: |
           set -eu
           name="larp-offline-$RUNTIME.exe"
           mv larp.exe "$name"
           if ! gh release view "$KEY" >/dev/null 2>&1; then
-            gh release create "$KEY" --target "$COMMIT" --prerelease --latest=false --title "$KEY" --notes 'Build automático. CLI verificada. Validação em GPU pendente.'
+            gh release create "$KEY" --target "${GITHUB_REF_NAME}" --prerelease --latest=false --title "$KEY" --notes 'Build automático. CLI verificada. Validação em GPU pendente.'
           fi
           sha256sum "$name" | cut -d' ' -f1 > "$name.sha256"
           gh release upload "$KEY" "$name#$DIGEST" "$name.sha256" --clobber
