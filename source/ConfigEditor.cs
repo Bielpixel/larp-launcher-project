@@ -155,6 +155,11 @@ internal sealed partial class Launcher
             grid.SetColumnSpan(actions, 2);
 
             category.SelectedIndexChanged += delegate {
+                foreach (Control tab in categories.Controls) {
+                    bool selected = tab.Text == category.Text;
+                    tab.BackColor = selected ? Surface : Background;
+                    tab.ForeColor = selected ? Accent : Muted;
+                }
                 bool quick = category.Text == "Ajustes rápidos";
                 filters.Visible = !quick;
                 launcher.intro.Visible = category.Text == "Inicialização";

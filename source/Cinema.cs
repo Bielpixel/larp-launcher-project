@@ -28,6 +28,14 @@ internal sealed partial class Launcher
             }
             if(old != null) old.Dispose();
         };
+        if (c is Panel && c.BackColor == Surface) {
+            c.Paint += delegate(object sender, PaintEventArgs e) {
+                if (c.Width < 3 || c.Height < 3) return;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var outline = RoundedPath(new RectangleF(.5f,.5f,c.Width-1,c.Height-1),radius))
+                using (var pen = new Pen(Line)) e.Graphics.DrawPath(pen,outline);
+            };
+        }
         c.SizeChanged += reshape; reshape(c, EventArgs.Empty);
     }
 
@@ -124,32 +132,13 @@ internal sealed partial class Launcher
         }
     }
 
-    private void ToggleMaximize()
-    {
-        var screen = Screen.FromControl(this);
-        Rectangle bounds = screen.WorkingArea;
-        bounds.Offset(-screen.Bounds.X, -screen.Bounds.Y);
-        MaximizedBounds = bounds;
-        WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
-    }
-
     private void EnableDrag(Control part)
     {
         part.MouseDown += delegate(object sender, MouseEventArgs e) {
             if(e.Button != MouseButtons.Left) return;
-            if(e.Clicks == 2) { ToggleMaximize(); return; }
+            if(e.Clicks > 1) return;
             ReleaseCapture(); SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);
         };
-    }
-
-    protected override void WndProc(ref Message m)
-    {
-        base.WndProc(ref m);
-        if(m.Msg != 0x84 || WindowState != FormWindowState.Normal) return;
-        long pos=m.LParam.ToInt64(); Point p=PointToClient(new Point((short)pos,(short)(pos>>16)));
-        int h = p.X < 6 ? -1 : p.X >= Width-6 ? 1 : 0;
-        int v = p.Y < 6 ? -1 : p.Y >= Height-6 ? 1 : 0;
-        if(h!=0 || v!=0) m.Result = (IntPtr)(v<0 ? (h<0?13:h>0?14:12) : v>0 ? (h<0?16:h>0?17:15) : h<0?10:11);
     }
 
     private Button HeaderButton(Control parent, string symbol, string name, Action action)
@@ -162,7 +151,9 @@ internal sealed partial class Launcher
     private readonly Dictionary<string,string> releaseNotes = new Dictionary<string,string>();
     private readonly List<string> remoteTags = new List<string>();
     private ListBox localList, remoteList;
-    private TextBox localNotes, remoteNotes;
+    private RichTextBox localNotes, remoteNotes;
+    private readonly Dictionary<string,string> officialTags = new Dictionary<string,string>();
+    private readonly HashSet<string> experimental = new HashSet<string>();
     private string HistoryPath(string file) { return Path.Combine(root,"launcher",file); }
 
     private void RememberVersion(bool installed)
@@ -195,12 +186,15 @@ internal sealed partial class Launcher
 
     private void LoadCatalog(IEnumerable<string> rows)
     {
-        remoteTags.Clear();
+        remoteTags.Clear(); experimental.Clear(); officialTags.Clear();
         foreach(string row in rows) {
             int split=row.IndexOf('|'); if(split<1) continue;
             string tag=row.Substring(0,split);
             try {
-                releaseNotes[tag]=Encoding.UTF8.GetString(Convert.FromBase64String(row.Substring(split+1)));
+                var fields=row.Substring(split+1).Split('|');
+                releaseNotes[tag]=Encoding.UTF8.GetString(Convert.FromBase64String(fields[0]));
+                officialTags[tag]=fields.Length>1 ? fields[1] : tag;
+                if(fields.Length>2 && fields[2]=="1") experimental.Add(tag);
                 if(!remoteTags.Contains(tag)) remoteTags.Add(tag);
             } catch(FormatException){}
         }
@@ -212,10 +206,10 @@ internal sealed partial class Launcher
         Round(panel,12);panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,34));panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,66));
         var list = new ListBox {Dock=DockStyle.Fill,BackColor=Rail,ForeColor=Paper,BorderStyle=BorderStyle.None,
             Font=new Font("Segoe UI Semibold",11),IntegralHeight=false,AccessibleName=remote?"Versões do projeto":"Histórico deste PC"};
-        var body = new TextBox {Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Dock=DockStyle.Fill,BorderStyle=BorderStyle.None,
-            Font=new Font("Segoe UI",11),BackColor=Surface,ForeColor=Paper,Margin=new Padding(18,8,8,8),AccessibleName="Detalhes da versão"};
+        var body = new RichTextBox {Multiline=true,ReadOnly=true,DetectUrls=false,WordWrap=true,ScrollBars=RichTextBoxScrollBars.Vertical,Dock=DockStyle.Fill,BorderStyle=BorderStyle.None,
+            Font=new Font("Segoe UI",12),BackColor=Rail,ForeColor=Paper,Margin=new Padding(18,8,8,8),AccessibleName="Detalhes da versão"};
         StyleList(list);
-        var details = new Panel { Dock = DockStyle.Fill, Padding = new Padding(16, 8, 4, 4) };
+        var details = new Panel { Dock = DockStyle.Fill, Padding = new Padding(20, 14, 12, 10), BackColor=Rail };
         details.Controls.Add(new ScrollFrame(body));
         if (remote) {
             var official = MakeButton("Abrir release oficial ↗", 180, false);
@@ -237,7 +231,7 @@ internal sealed partial class Launcher
             official.Click += delegate {
                 var selected = list.SelectedItem as HistoryRow;
                 string url = "https://github.com/larpcity/larp/releases";
-                if (selected != null) url += "/tag/" + Uri.EscapeDataString(selected.Tag);
+                if (selected != null) url += "/tag/" + Uri.EscapeDataString(officialTags.ContainsKey(selected.Tag) ? officialTags[selected.Tag] : selected.Tag);
                 try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
                 catch (System.ComponentModel.Win32Exception ex) { status.Text = ex.Message; }
             };
@@ -249,7 +243,7 @@ internal sealed partial class Launcher
             if(item==null) return;
             string note;
             if(!releaseNotes.TryGetValue(item.Tag,out note) || string.IsNullOrWhiteSpace(note)) note="Notas desta versão indisponíveis.";
-            body.Text=item.Caption+Environment.NewLine+item.Reason+Environment.NewLine+Environment.NewLine+note.Replace("\r\n","\n").Replace("\n",Environment.NewLine);
+            RenderReleaseNotes(body,item.Tag,item.Reason,note);
         };
         return panel;
     }
@@ -263,7 +257,7 @@ internal sealed partial class Launcher
         try {
             string path=HistoryPath("release-notes.txt");
             if(remoteTags.Count==0 && File.Exists(path))LoadCatalog(File.ReadAllLines(path));
-            FillHistory(remoteList, remoteTags.Select(tag=>new HistoryRow{Tag=tag,Caption=tag,Reason="Release oficial do port"}));
+            FillHistory(remoteList, remoteTags.Select(tag=>new HistoryRow{Tag=tag,Caption=tag + (experimental.Contains(tag) ? "  ·  Teste" : ""),Reason=experimental.Contains(tag) ? "Pré-release do port" : "Release oficial do port"}));
             if(remoteList.Items.Count==0) remoteNotes.Text="Use Verificar atualização para consultar as versões do seu canal.";
             var entries=new List<HistoryRow>();
             path=HistoryPath("version-history.tsv");

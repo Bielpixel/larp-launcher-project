@@ -12,9 +12,9 @@ using System.Windows.Forms;
 internal sealed partial class Launcher : Form
 {
     private readonly string root;
-    private static readonly Color Background = Color.FromArgb(23, 21, 26);
-    private static readonly Color Surface = Color.FromArgb(36, 30, 36);
-    private static readonly Color Muted = Color.FromArgb(191, 187, 205);
+    private static readonly Color Background = Color.FromArgb(20, 18, 26);
+    private static readonly Color Surface = Color.FromArgb(39, 33, 46);
+    private static readonly Color Muted = Color.FromArgb(213, 202, 220);
     private static readonly Color Accent = Color.FromArgb(255, 174, 149);
     private readonly Button play = MakeButton("Jogar", 156, true);
     private readonly Button prepare = MakeButton("Preparar cache", 170, true);
@@ -102,8 +102,10 @@ internal sealed partial class Launcher : Form
         FormBorderStyle = FormBorderStyle.None;
         DoubleBuffered = true;
         Padding = new Padding(4);
-        ClientSize = new Size(1160, 660);
-        MinimumSize = new Size(960, 620);
+        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        MaximizeBox = false;
+        ClientSize = new Size(Math.Min(1240,area.Width),Math.Min(760,area.Height));
+        MinimumSize = MaximumSize = Size;
         Round(this, 14);
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 10);

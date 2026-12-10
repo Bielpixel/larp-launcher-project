@@ -62,11 +62,13 @@ internal sealed partial class Launcher
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 51, WrapContents = false };
         bar.Controls.AddRange(new Control[] { source, live, folder });
         source.SizeChanged += delegate { bar.Height = Math.Max(51,source.Height + 10); };
-        var output = new TextBox { ReadOnly = true, Multiline = true, WordWrap = true, MaxLength = 0,
-            BorderStyle = BorderStyle.None, ScrollBars = ScrollBars.Vertical, BackColor = Surface, ForeColor = Paper,
-            Font = new Font("Consolas", 10), AccessibleName = "Linhas recentes" };
+        var output = new RichTextBox { DetectUrls=false, ReadOnly = true, Multiline = true, WordWrap = true, MaxLength = 0,
+            BorderStyle = BorderStyle.None, ScrollBars = RichTextBoxScrollBars.Vertical, BackColor = Rail, ForeColor = Paper,
+            Font = new Font("Consolas", 12), AccessibleName = "Linhas recentes" };
         var frame = new ScrollFrame(output);
-        window.Controls.Add(frame); window.Controls.Add(bar);
+        var readerPanel = new Panel { Dock=DockStyle.Fill, BackColor=Rail, Padding=new Padding(18,14,12,12) };
+        Round(readerPanel,12); readerPanel.Controls.Add(frame);
+        window.Controls.Add(readerPanel); window.Controls.Add(bar);
         source.ExpansionStarting += delegate { frame.HoldHeight(window.ClientSize.Height-window.Padding.Vertical-51); };
         source.ExpansionFinished += delegate { frame.HoldHeight(0); };
 
@@ -84,18 +86,18 @@ internal sealed partial class Launcher
                 long size = info.Exists ? info.Length : -1;
                 DateTime stamp = info.Exists ? info.LastWriteTimeUtc : DateTime.MinValue;
                 if (lastPath == path && lastSize == size && lastWrite == stamp) return;
-                if (size > 0) content = ReadLogTail(path,250);
+                if (size > 0) content = LogAnsi.Replace(ReadLogTail(path,250),"");
                 bool follow = lastPath != path || output.TextLength == 0 || (output.SelectionLength == 0 && frame.AtEnd);
                 int first = (int)SendMessage(output.Handle,0xCE,IntPtr.Zero,IntPtr.Zero);
                 int anchor = output.GetFirstCharIndexFromLine(first);
                 string line = anchor < 0 ? "" : output.Text.Substring(anchor,Math.Min(80,output.TextLength-anchor));
                 int selection = output.SelectionStart, count = output.SelectionLength;
                 lastPath = path; lastSize = size; lastWrite = stamp;
-                if (output.Text != content) {
-                    output.Text = content;
+                if (output.Text != content.Replace("\r\n", "\n")) {
+                    output.Rtf = LogDocument(content);
                     if (follow) { output.Select(output.TextLength,0); output.ScrollToCaret(); }
                     else {
-                        int at = line.Length==0 ? -1 : content.IndexOf(line,StringComparison.Ordinal);
+                        content=output.Text; int at = line.Length==0 ? -1 : content.IndexOf(line,StringComparison.Ordinal);
                         int shift = at < 0 ? 0 : at-anchor;
                         int selected = Math.Min(content.Length,Math.Max(0,selection+shift));
                         output.Select(selected,Math.Min(count,content.Length-selected));
@@ -164,7 +166,7 @@ internal sealed partial class Launcher
         {
             using (var reader = File.OpenText(Path.Combine(root, "BUILD.txt")))
             {
-                var version = Regex.Match(reader.ReadLine() ?? "", @"\bv\d+\.\d+\.\d+(?:-[\w.]+)?");
+                var version = Regex.Match(reader.ReadLine() ?? "", @"\bv\d+\.\d+\.\d+(?:-[\w.]+)*");
                 if (version.Success) return "Runtime " + version.Value;
             }
         }

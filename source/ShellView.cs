@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -8,8 +8,8 @@ using System.Windows.Forms;
 internal sealed partial class Launcher
 {
     private readonly bool interactive;
-    private static readonly Color Rail = Color.FromArgb(26, 23, 28);
-    private static readonly Color Line = Color.FromArgb(67, 54, 63);
+    private static readonly Color Rail = Color.FromArgb(28, 24, 34);
+    private static readonly Color Line = Color.FromArgb(82, 65, 86);
     private static readonly Color Mint = Color.FromArgb(144, 220, 193);
     private static readonly Color Paper = Color.FromArgb(251, 246, 242);
     private readonly string[] pageNames = { "Biblioteca", "Cache de shaders", "Atualizações", "Configurações", "Sistema e logs", "Prévia dos logs", "Atividade desta sessão", "Histórico de atualizações", "Versões do projeto", "Buscar no launcher" };
@@ -160,6 +160,7 @@ internal sealed partial class Launcher
                         };
                     }
                     painter.FillRectangle(fade,ClientRectangle);
+                    if (Section != null) using (var veil=new SolidBrush(Color.FromArgb(94,28,18,38))) painter.FillRectangle(veil,ClientRectangle);
                     if (Section == null) using (var shadow = new LinearGradientBrush(ClientRectangle,
                         Color.FromArgb(0,24,15,30),Color.FromArgb(145,24,15,30),90f))
                         painter.FillRectangle(shadow,ClientRectangle);
@@ -169,8 +170,8 @@ internal sealed partial class Launcher
             int left = 36;
             if (Section != null) {
                 using (var small = new Font("Segoe UI Semibold",9))
-                    DrawLineOfText(g, "LARP CITY   /   WINDOWS", small, Accent,new Rectangle(left,10,Width-80,22));
-                using (var face = new Font("Segoe UI Semibold",25))
+                    DrawLineOfText(g, "LARP   /   CINEMA", small, Accent,new Rectangle(left,10,Width-80,22));
+                using (var face = new Font("Segoe UI Semibold",27))
                     DrawLineOfText(g,Section,face,Paper,new Rectangle(left,33,Width-180,50));
                 return;
             }
@@ -243,14 +244,15 @@ internal sealed partial class Launcher
         searchButton.AccessibleName = "Buscar no launcher (Ctrl K)";
         searchButton.Click += delegate { OpenSearch(); }; header.Controls.Add(searchButton);
         var minimize = HeaderButton(header, "−", "Minimizar", delegate { WindowState = FormWindowState.Minimized; });
-        var maximize = HeaderButton(header, "□", "Maximizar ou restaurar", ToggleMaximize);
+
         var close = HeaderButton(header, "×", "Fechar launcher", Close);
         Action placeHeader = delegate {
             int right = header.ClientSize.Width - 8;
-            close.SetBounds(right - 40, 9, 40, 38); maximize.SetBounds(right - 83, 9, 39, 38); minimize.SetBounds(right - 126, 9, 39, 38);
-            releaseChip.SetBounds(right - 323, 12, 185, 32);
-            releaseChip.Visible = releaseChip.Left > nav[3].Right + 95;
-            int edge = releaseChip.Visible ? releaseChip.Left - 8 : minimize.Left - 8;
+            close.SetBounds(right - 40, 9, 40, 38); minimize.SetBounds(right - 83, 9, 39, 38);
+            releaseChip.SetBounds(right - 280, 12, 185, 32);
+            bool showRelease = releaseChip.Left > nav[3].Right + 95;
+            releaseChip.Visible = showRelease;
+            int edge = showRelease ? releaseChip.Left - 8 : minimize.Left - 8;
             int room = Math.Min(132,edge-nav[3].Right-7);
             searchButton.Visible = room >= 65;
             searchButton.Text = room >= 118 ? "Buscar   Ctrl K" : "Buscar";
@@ -288,7 +290,7 @@ internal sealed partial class Launcher
         back.Click += delegate { if (goBack != null) goBack(); };
         banner.Controls.Add(back);
         banner.Resize += delegate { back.SetBounds(banner.Width-125, 27, 104, 38); };
-        var tabs = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 45, Padding = new Padding(26,2,0,0), WrapContents = false };
+        var tabs = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 49, Padding = new Padding(25,5,0,0), WrapContents = false };
         host.Controls.Add(deck); host.Controls.Add(tabs); host.Controls.Add(banner);
         foreach (Control page in pages) { page.Visible = false; page.Dock = DockStyle.None; deck.Controls.Add(page); }
         var history = new System.Collections.Generic.Stack<int>();
@@ -347,6 +349,7 @@ internal sealed partial class Launcher
             if(page==4 && IsHandleCreated) RefreshSystemPanel();
             if(page==7) RememberVersion(false);
             if(page==7 || page==8) RefreshHistory();
+            if(page==8 && interactive && (checkedAt==default(DateTime) || remoteTags.Count<2)) StartUpdate(false);
         };
         ReadLastSession(); LoadPreferences(); navigatePage(0); RefreshReleaseView(); UpdatePlayButton();
         Shown += delegate { if (NeedsInitialCache()) CheckCacheReadiness(); };

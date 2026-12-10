@@ -132,7 +132,7 @@ internal sealed partial class Launcher
     private void StartUpdate(bool install, string version = "")
     {
         if (appApplying || updateSession != null || (install && (session != null || externalActivity.Length != 0))) return;
-        if (version.Length != 0 && !Regex.IsMatch(version, @"\Av\d+\.\d+\.\d+(?:-(?:amd|nvidia)(?:\.\d+)?)?\z")) return;
+        if (version.Length != 0 && !Regex.IsMatch(version, @"\Av\d+\.\d+\.\d+(?:-(?:amd|nvidia)(?:\.\d+)?)?(?:-rc\.\d+)?\z")) return;
         bool recover = install && (releaseState == "recovery" || File.Exists(Path.Combine(root, ".larp-update", "journal.json")));
         string script = Path.Combine(root, "launcher", "update-larp.ps1");
         try
@@ -168,7 +168,7 @@ internal sealed partial class Launcher
                                 if (part[1] == "recovery") state = "recovery";
                                 else if (part[1] == "recovered") state = "recovered";
                                 else if (part.Length == 3 && (part[1] == "available" || part[1] == "current") &&
-                                    Regex.IsMatch(part[2], @"^v\d+\.\d+\.\d+(?:-(?:amd|nvidia)(?:\.\d+)?)?$"))
+                                    Regex.IsMatch(part[2], @"^v\d+\.\d+\.\d+(?:-(?:amd|nvidia)(?:\.\d+)?)?(?:-rc\.\d+)?$"))
                                 { state = part[1]; tag = part[2]; }
                             }
                             else if (part[0] == "RELEASE" && part.Length == 3) catalog.Add(line.Substring(8));

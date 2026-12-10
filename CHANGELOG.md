@@ -1,8 +1,14 @@
 # Histórico do Larp Launcher Cinema
 
-A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.6.1**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
+A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.7.0**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
+
+## 1.7.0 — Interface e catálogo de versões
+
+- Janela fixa de até 1240 × 760, com navegação compacta, maior contraste e acabamento comum entre Biblioteca, configurações, cache, sistema, atualizações e busca.
+- A prévia dos logs destaca os níveis das mensagens e preserva a quebra de linha e o acompanhamento ao vivo. Notas de versão ganham títulos, listas e trechos de código formatados.
+- A consulta de versões recupera o histórico pelo índice de releases quando a listagem do GitHub vem vazia ou com um único resultado. A seleção manual inclui candidatas compatíveis com a GPU. A atualização automática prioriza versões estáveis.
 
 ## 1.6.1 — Identidade visual da Biblioteca
 

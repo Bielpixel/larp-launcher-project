@@ -6,7 +6,7 @@
 $ErrorActionPreference = 'Stop'
 $headers = @{ 'User-Agent' = 'Larp-Launcher'; 'Accept' = 'application/vnd.github+json' }
 $releasesUrl = 'https://api.github.com/repos/larpcity/larp/releases?per_page=100'
-$versionPattern = '^v(?<base>[0-9]+\.[0-9]+\.[0-9]+)(?:-(?<flavor>amd|nvidia)(?:\.(?<revision>[0-9]+))?)?$'
+$versionPattern = '^v(?<base>[0-9]+\.[0-9]+\.[0-9]+)(?:-(?<flavor>amd|nvidia)(?:\.(?<revision>[0-9]+))?)?(?:-rc\.(?<rc>[0-9]+))?$'
 
 function Get-Version([string]$Tag) {
     if ($Tag -notmatch $versionPattern) { return $null }
@@ -17,7 +17,7 @@ function Get-Version([string]$Tag) {
 
 function Get-Build([string]$Path) {
     $contents = Get-Content -LiteralPath $Path -Raw
-    if ($contents -notmatch '(?im)^\s*(?:LARP(?:City)?\s+)?(v\d+\.\d+\.\d+(?:-(?:amd|nvidia)(?:\.\d+)?)?)\s') {
+    if ($contents -notmatch '(?im)^\s*(?:LARP(?:City)?\s+)?(v\d+\.\d+\.\d+(?:-(?:amd|nvidia)(?:\.\d+)?)?(?:-rc\.\d+)?)\s') {
         throw 'O BUILD.txt não contém uma versão reconhecida.'
     }
     $tag = $Matches[1]
@@ -45,7 +45,7 @@ function Get-Gpu([string]$InstalledChannel) {
 function Find-Update($Releases, [string]$Channel, [int]$Limit = 1, [string]$PackageType = 'UPDATE') {
     $platform = if ($Channel -eq 'amd') { 'windows-amd' } else { 'windows(?:-nvidia)?' }
     $candidates = foreach ($release in $Releases) {
-        if ($release.draft -or ($Channel -eq 'nvidia' -and $release.prerelease)) { continue }
+        if ($release.draft) { continue }
         $tag = [string]$release.tag_name
         $version = Get-Version $tag
         if ($null -eq $version) { continue }
@@ -58,11 +58,11 @@ function Find-Update($Releases, [string]$Channel, [int]$Limit = 1, [string]$Pack
         $assetPattern = '^larp-(?<buildTag>' + $tagAlternatives + ')-' + $platform + '-' + $PackageType + '\.zip$'
         foreach ($asset in $release.assets) {
             if ($asset.name -cmatch $assetPattern -and $asset.state -eq 'uploaded') {
-                [pscustomobject]@{ Version = $version; Tag = $Matches.buildTag; Asset = $asset; Release = $release }
+                [pscustomobject]@{ Version = $version; Tag = $Matches.buildTag; Candidate = [bool]($tag -match "-rc\."); Asset = $asset; Release = $release }
             }
         }
     }
-    $candidates | Sort-Object Version -Descending | Select-Object -First $Limit
+    $candidates | Sort-Object -Property @{Expression="Version";Descending=$true}, @{Expression="Candidate";Descending=$false}, @{Expression={$_.Release.published_at};Descending=$true} | Select-Object -First $Limit
 }
 
 function Assert-PackagePath([string]$Relative) {
@@ -243,25 +243,33 @@ try {
     "GPU: $($gpu.Name) · Canal: $($gpu.Channel.ToUpperInvariant()) · Instalada: $($installed.Tag)"
     "DEVICE|$($gpu.Channel.ToUpperInvariant())|$($gpu.Name)"
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $releases = Invoke-RestMethod -Uri $releasesUrl -Headers $headers -TimeoutSec 30
-    if (!$releases) {
-        $releases = @(Invoke-RestMethod -Uri 'https://api.github.com/repos/larpcity/larp/releases/latest' -Headers $headers -TimeoutSec 30)
+    try { $releases = Invoke-RestMethod -Uri $releasesUrl -Headers $headers -TimeoutSec 20 } catch { $releases = @() }
+    if (@($releases).Count -le 1) {
+        # GitHub can return an empty release list even when individual tags are available.
+        $index = Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/Bielpixel/larp-launcher-cinema/main/port-releases.json' -Headers $headers -TimeoutSec 20
+        $catalogReleases = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString($index.RawContentStream.ToArray()))
+        $direct = @($releases | Where-Object { $_.tag_name })
+        $releases = $direct + @($catalogReleases | Where-Object { $_.tag_name -notin $direct.tag_name })
+        try {
+            $latest = Invoke-RestMethod -Uri 'https://api.github.com/repos/larpcity/larp/releases/latest' -Headers $headers -TimeoutSec 10
+            $releases = @($latest) + @($releases | Where-Object tag_name -ne $latest.tag_name)
+        } catch { }
     }
     $catalog = @(Find-Update $releases $gpu.Channel 100 $packageType)
     foreach ($item in $catalog) {
         $body = [string]$item.Release.body
         if ($body.Length -gt 24000) { $body = $body.Substring(0,24000) }
         $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($body))
-        "RELEASE|$($item.Tag)|$encoded"
+        "RELEASE|$($item.Tag)|$encoded|$($item.Release.tag_name)|$([int]$item.Release.prerelease)"
     }
     $update = if ($Version) { $catalog | Where-Object Tag -ceq $Version | Select-Object -First 1 }
-              else { $catalog | Select-Object -First 1 }
+              else { $catalog | Where-Object { !$_.Candidate -and !$_.Release.prerelease } | Select-Object -First 1 }
     if (-not $update) { throw "Pacote $packageType incompatível ou indisponível para esta versão e GPU." }
     $stage = if ($update.Release.prerelease) { 'Pré-release' } else { 'Estável' }
     $date = ([datetimeoffset]$update.Release.published_at).ToString('yyyy-MM-dd')
     $impact = if ([string]$update.Release.body -match '(?i)shader cache impact:\s*FULL\b') { 'full' } else { 'unknown' }
     "PACKAGE|$($update.Tag)|$($update.Asset.size)|$date|$stage|$impact"
-    if ($installed -and !$Version -and $installed.Channel -eq $gpu.Channel -and (Get-Version $installed.Tag) -ge $update.Version) {
+    if ($installed -and !$Version -and $installed.Channel -eq $gpu.Channel -and ((Get-Version $installed.Tag) -gt $update.Version -or ((Get-Version $installed.Tag) -eq $update.Version -and $installed.Tag -notmatch "-rc\."))) {
         "STATE|current|$($installed.Tag)"
         "OK|$($installed.Tag) já é a versão adequada mais recente para $($gpu.Name)."
         exit 0
@@ -272,6 +280,10 @@ try {
         exit 0
     }
 
+    $official = Invoke-RestMethod -Uri ("https://api.github.com/repos/larpcity/larp/releases/tags/" + $update.Release.tag_name) -Headers $headers -TimeoutSec 30
+    $selectedTag = $update.Tag
+    $update = Find-Update @($official) $gpu.Channel 100 $packageType | Where-Object Tag -ceq $selectedTag | Select-Object -First 1
+    if (!$update) { throw 'O pacote selecionado deixou de estar disponível no repositório oficial.' }
     Assert-LarpClosed
     if ($update.Asset.digest -notmatch '^sha256:([0-9a-fA-F]{64})$') { throw 'O GitHub não publicou o SHA-256 para este pacote.' }
     $expectedHash = $Matches[1]
