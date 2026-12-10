@@ -15,12 +15,9 @@
      /// Summarise one PE image: headers, sections, imports, TLS, build id.
      Inspect {
          file: PathBuf,
-@@ -294,6 +302,7 @@
-                 &title_args,
-             )
-         }
-+        Command::WarmCache { title_dir, manifest_for } => run::warm_cache(&title_dir, manifest_for),
+@@ -297,3 +305,4 @@
          Command::Config => show_config(),
++        Command::WarmCache { title_dir, manifest_for } => run::warm_cache(&title_dir, manifest_for),
          Command::ZipLogs => ziplogs::run(),
          #[cfg(windows)]
 --- a/apps/larp/src/run.rs
