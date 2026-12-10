@@ -1,0 +1,37 @@
+name: Gerar compiladores offline
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: offline-compiler-generator
+  cancel-in-progress: false
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.find.outputs.matrix }}
+      pending: ${{ steps.find.outputs.pending }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/compilers.py discover
+  generate:
+    needs: discover
+    if: needs.discover.outputs.pending == 'true'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        item: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    uses: ./.github/workflows/compiler-build.yml
+    with:
+      item: ${{ toJSON(matrix.item) }}

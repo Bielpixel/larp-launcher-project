@@ -1,0 +1,77 @@
+name: Compilar e publicar um runtime
+on:
+  workflow_call:
+    inputs:
+      item:
+        required: true
+        type: string
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      BUILD_ITEM: ${{ inputs.item }}
+    outputs:
+      runtime: ${{ steps.identity.outputs.runtime }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Baixar UPDATE oficial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $i = $env:BUILD_ITEM | ConvertFrom-Json
+          gh release download $i.tag -R larpcity/larp -p $i.asset
+      - id: identity
+        run: python .github/scripts/compilers.py identify
+      - uses: actions/checkout@v4
+        with:
+          repository: larpcity/larp
+          ref: ${{ steps.identity.outputs.commit }}
+          path: upstream
+          persist-credentials: false
+      - name: Aplicar adaptação, compilar e verificar a CLI
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $i = $env:BUILD_ITEM | ConvertFrom-Json
+          $patch = (Resolve-Path "source/v1.3.0-$($i.channel)-offline.patch").Path
+          Set-Location upstream
+          git apply --ignore-space-change $patch
+          if ($LASTEXITCODE) { throw 'O patch offline precisa ser adaptado a este port.' }
+          cargo build --release --locked -p larp
+          if ($LASTEXITCODE) { throw 'Falha no build offline' }
+          $help = & ./target/release/larp.exe warm-cache --help
+          if ($LASTEXITCODE -or ($help -join ' ') -notmatch '--manifest-for') { throw 'CLI incompatível' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ fromJSON(inputs.item).key }}
+          path: upstream/target/release/larp.exe
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ fromJSON(inputs.item).key }}
+      - name: Publicar binário compatível com o SHA-256 do runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          KEY: ${{ fromJSON(inputs.item).key }}
+          DIGEST: ${{ fromJSON(inputs.item).digest }}
+          RUNTIME: ${{ needs.build.outputs.runtime }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -eu
+          name="larp-offline-$RUNTIME.exe"
+          mv larp.exe "$name"
+          if ! gh release view "$KEY" >/dev/null 2>&1; then
+            gh release create "$KEY" --target "$COMMIT" --prerelease --latest=false --title "$KEY" --notes 'Build automático. CLI verificada. Validação em GPU pendente.'
+          fi
+          gh release upload "$KEY" "$name#$DIGEST" --clobber
