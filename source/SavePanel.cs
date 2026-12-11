@@ -7,7 +7,8 @@ using System.Windows.Forms;
 
 internal sealed partial class Launcher {
     private bool initialSetup;
-    private Label campaignLabel, backupLabel;
+    private Control campaignOverview, prologueChoice;
+    private Label campaignLabel, campaignDetail, backupLabel;
     private Button restoreCampaign, startCampaign, useIsland;
     private string TitleData { get { return Path.Combine(root,"data","7952987A"); } }
     private string ActiveSaves { get { return Path.Combine(TitleData,"saves"); } }
@@ -34,13 +35,15 @@ internal sealed partial class Launcher {
         var campaign=DetailCard(grid,0);
         CardLine(campaign,"CAMPANHA",9,Accent,14,22,true);
         campaignLabel=CardLine(campaign,"",18,Paper,42,40,true);
+        campaignLabel.AutoEllipsis=true;
+        campaignDetail=CardLine(campaign,"",10,Muted,79,25);
         startCampaign=MakeButton("Jogar desde o início",185,true);
-        startCampaign.Location=new Point(22,100);
+        startCampaign.Location=new Point(22,110);
         campaign.Controls.Add(startCampaign);
         var island=DetailCard(grid,1);
         grid.RowStyles[1].Height=170;
         CardLine(island,"Island Dreams",16,Paper,14,36,true);
-        CardLine(island,"Ponto de início após o prólogo, em validação.",10,Muted,55,28);
+        CardLine(island,"Continue após o prólogo. A campanha atual será guardada em um backup.",10,Muted,55,28);
         useIsland=MakeButton("Usar Island Dreams",190,false);
         useIsland.Location=new Point(22,96);
         island.Controls.Add(useIsland);
@@ -49,28 +52,81 @@ internal sealed partial class Launcher {
         restoreCampaign=MakeButton("Restaurar último backup",212,false);
         restoreCampaign.Location=new Point(22,59);
         backup.Controls.Add(restoreCampaign);
-        startCampaign.Click+=delegate { SaveAction(delegate {
+        var choice=new Panel { Dock=DockStyle.Top, Height=174, BackColor=Surface };
+        Round(choice,12);
+        CardLine(choice,"CAMPANHA",9,Accent,14,22,true);
+        CardLine(choice,"Pular prólogo?",18,Paper,42,40,true);
+        CardLine(choice,"Você pode começar a história do início ou continuar logo após o prólogo.",10,Muted,80,25);
+        var skip=MakeButton("Sim, pular prólogo",185,true);
+        var playIntro=MakeButton("Não, jogar o prólogo",198,false);
+        skip.Location=new Point(22,116);
+        playIntro.Location=new Point(219,116);
+        choice.Controls.Add(skip);
+        choice.Controls.Add(playIntro);
+        var host=new Panel();
+        grid.Dock=DockStyle.Fill;
+        host.Controls.Add(grid);
+        host.Controls.Add(choice);
+        campaignOverview=grid;
+        prologueChoice=choice;
+        EventHandler play=delegate { SaveAction(delegate {
             if(InstallationError()!=null || NeedsInitialCache() && cacheCompatible){RunPrimaryAction();return;}
             Directory.CreateDirectory(TitleData);
             File.WriteAllText(ChoiceMarker,"chosen");
             StartSession(false);
         }); };
-        useIsland.Click+=delegate { SaveAction(delegate {
-            if(MessageBox.Show(this,"Usar o save Island Dreams? Qualquer pasta de saves existente será guardada antes da troca.","Escolher campanha",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        startCampaign.Click+=play;
+        playIntro.Click+=play;
+        EventHandler import=delegate { SaveAction(delegate {
             SwitchCampaign(false);
             status.Text="Island Dreams instalado. Clique em Continuar jogo.";
         }); };
+        useIsland.Click+=import;
+        skip.Click+=import;
         restoreCampaign.Click+=delegate { SaveAction(delegate {
-            if(MessageBox.Show(this,"Restaurar o último backup? A campanha atual também será guardada.","Restaurar campanha",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             SwitchCampaign(true);
             status.Text="Backup restaurado.";
         }); };
-        return grid;
+        return host;
+    }
+    // SARC v6 stores the game timestamp and the UTF-16 save title in header file 1.
+    private static string LatestSaveTitle(string saves, out DateTime savedAt) {
+        savedAt=DateTime.MinValue;
+        string title=null;
+        if(!Directory.Exists(saves))return null;
+        foreach(var slot in Directory.EnumerateDirectories(saves,"SARC*",SearchOption.AllDirectories)){
+            foreach(var version in Directory.EnumerateDirectories(slot,"v*")){
+                try {
+                    using(var input=new FileStream(Path.Combine(version,"1"),FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+                    using(var reader=new BinaryReader(input)){
+                        if(input.Length!=296 || reader.ReadInt32()!=6)continue;
+                        input.Position=16;
+                        long seconds=reader.ReadInt64();
+                        if(seconds<=0 || seconds>253402300799L)continue;
+                        var stamp=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(seconds);
+                        if(stamp<=savedAt)continue;
+                        input.Position=36;
+                        var name=System.Text.Encoding.Unicode.GetString(reader.ReadBytes(256)).Split('\0')[0].Trim();
+                        if(name.Length==0 || name.Any(char.IsControl))continue;
+                        title=name;
+                        savedAt=stamp;
+                    }
+                } catch(IOException){} catch(UnauthorizedAccessException){}
+            }
+        }
+        return title;
     }
     private void RefreshSavePage() {
         try {
             bool existing=HasCampaign();
-            campaignLabel.Text=existing?"Sua campanha":"Onde quer começar?";
+            bool ask=!existing && !File.Exists(ChoiceMarker);
+            prologueChoice.Visible=ask;
+            campaignOverview.Visible=!ask;
+            DateTime savedAt;
+            var title=LatestSaveTitle(ActiveSaves,out savedAt);
+            campaignLabel.Text=title ?? (existing?"Missão não identificada":"Onde quer começar?");
+            campaignDetail.Text=title!=null?"Último ponto salvo no jogo · "+savedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm"):
+                existing?"O save está presente, mas não foi possível ler o nome da missão.":"Comece pelo prólogo ou use o save Island Dreams abaixo.";
             startCampaign.Text=existing?"Continuar jogo":"Jogar desde o início";
             restoreCampaign.Enabled=LatestBackup()!=null;
             backupLabel.Text=restoreCampaign.Enabled?"Backup disponível nesta instalação.":"Os backups desta instalação aparecerão aqui.";

@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 internal sealed partial class Launcher
 {
-    internal const string CinemaVersion = "1.8.0";
+    internal const string CinemaVersion = "1.8.1";
     private Button appUpdate;
     private Label appVersionLabel;
     private bool appChecking, appApplying, appAvailable, appRecovery;
