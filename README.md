@@ -1,4 +1,7 @@
-# Larp Launcher Project 1.8.1
+# Larp Launcher Project 1.8.2
+
+A versão 1.8.2 usa a interface Rust. Para uma instalação nova, extraia o ZIP e execute **Larp/LarpLauncher.exe**. Após preparar os shaders, a tela de campanha permite jogar o prólogo ou começar do save Island Dreams. Uma campanha existente continua disponível em Saves. Para compilar o launcher no Windows com Rust MSVC e o Windows SDK, execute `cargo build --release --locked` na pasta `rust`.
+
 
 Launcher Windows para o port LarpCity, com instalação FULL, troca de versão e preparação offline de pipelines AMD e NVIDIA.
 
