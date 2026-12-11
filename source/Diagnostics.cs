@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -54,7 +54,8 @@ internal sealed partial class Launcher
         RefreshPrepareButton();
         if (startAfterCheck)
         {
-            if (cacheCompatible) StartSession(true);
+            if (cacheCompatible) { initialSetup=false; StartSession(true); }
+            else if (initialSetup && compilerAvailable) InstallCompiler();
             else status.Text = cacheReadiness.Text;
         }
     }
@@ -75,7 +76,7 @@ internal sealed partial class Launcher
         installingCompiler = false;
         if (result.StartsWith("OK|", StringComparison.Ordinal)) {
             status.Text = result.Substring(3);
-            CheckCacheReadiness();
+            CheckCacheReadiness(startAfterCheck:initialSetup);
         } else {
             cacheReadiness.ForeColor = Accent;
             cacheReadiness.Text = result;

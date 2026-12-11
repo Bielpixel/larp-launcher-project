@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -12,7 +12,7 @@ internal sealed partial class Launcher
     private static readonly Color Line = Color.FromArgb(82, 65, 86);
     private static readonly Color Mint = Color.FromArgb(144, 220, 193);
     private static readonly Color Paper = Color.FromArgb(251, 246, 242);
-    private readonly string[] pageNames = { "Biblioteca", "Cache de shaders", "Atualizações", "Configurações", "Sistema e logs", "Prévia dos logs", "Atividade desta sessão", "Histórico de atualizações", "Versões do projeto", "Buscar no launcher" };
+    private readonly string[] pageNames = { "Biblioteca", "Cache de shaders", "Atualizações", "Configurações", "Sistema e logs", "Prévia dos logs", "Atividade desta sessão", "Histórico de atualizações", "Versões do projeto", "Buscar no launcher", "Saves", "O que mudou no launcher" };
     private readonly Label pageTitle = MakeLabel("", 22, Paper, true);
     private SummaryTile versionTile;
     private readonly Button releaseChip = MakeButton("Atualizações", 195, false);
@@ -311,7 +311,7 @@ internal sealed partial class Launcher
 
         editor = new ConfigEditor(this);
         var pages = new Control[] { BuildHome(), BuildCachePage(), BuildReleasePage(), editor, BuildSystemPanel(),
-            BuildLogPage(), BuildActivityPage(), BuildHistoryPage(false), BuildHistoryPage(true), BuildNavigationSearch() };
+            BuildLogPage(), BuildActivityPage(), BuildHistoryPage(false), BuildHistoryPage(true), BuildNavigationSearch(), BuildSavePage(), BuildLauncherNotes() };
         var deck = new CanvasPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         var banner = new Artwork { Section = "Biblioteca", Dock = DockStyle.Top, Height = 96 };
         Round(banner, 12);
@@ -371,12 +371,13 @@ internal sealed partial class Launcher
                 }
             }
             tabs.ResumeLayout(); host.PerformLayout(); place(); pages[page].Show();
-            int selected = page == 9 ? -1 : sys ? 2 : releases ? 3 : page==3 ? 1 : 0;
+            int selected = page == 9 ? -1 : sys ? 2 : (releases || page==11) ? 3 : (page==3 || page==10) ? 1 : 0;
             for(int i=0;i<nav.Length;i++){nav[i].Current=i==selected;nav[i].Invalidate();}
             if(animate){pages[page].Left+=12;motion.Restart();navigationTimer.Start();}
             if(page==0 || page==1) RefreshDashboard();
             if(page==1 && IsHandleCreated) CheckCacheReadiness();
             if(page==3) editor.OpenPage();
+            if(page==10) RefreshSavePage();
             if(page==4 && IsHandleCreated) RefreshSystemPanel();
             if(page==7) RememberVersion(false);
             if(page==7 || page==8) RefreshHistory();

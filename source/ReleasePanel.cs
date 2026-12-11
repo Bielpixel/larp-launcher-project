@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -230,6 +230,7 @@ internal sealed partial class Launcher
                         status.Text = message;
                         CheckCacheReadiness();
                         if (state == "current" && InstallationError() != null) OpenConfigGroup("Caminhos");
+                        else if (state == "current" && initialSetup) ContinueInitialSetup();
                         else if (state == "current") navigatePage(0);
                     }
                     RefreshReleaseView();

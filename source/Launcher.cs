@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -128,6 +128,8 @@ internal sealed partial class Launcher : Form
                     if (args[0] == "--preview-history") window.navigatePage(7);
                     if (args[0] == "--preview-updates") window.navigatePage(2);
                     if (args[0] == "--preview-cache") window.navigatePage(1);
+                    if (args[0] == "--preview-launcher-notes") window.navigatePage(11);
+                    if (args[0] == "--preview-saves") window.navigatePage(10);
                     if (args[0] == "--preview-settings") window.navigatePage(3);
                     if (args[0] == "--preview-system") window.navigatePage(4);
                     Application.DoEvents();
@@ -244,6 +246,7 @@ internal sealed partial class Launcher : Form
         if (gameProcess != null) { RequestGameClose(); return; }
         if (NeedsPortInstallation() || File.Exists(Path.Combine(root, ".larp-update", "journal.json")))
         {
+            initialSetup = NeedsPortInstallation();
             navigatePage(2);
             StartUpdate(true);
             return;
@@ -256,6 +259,7 @@ internal sealed partial class Launcher : Form
             CheckCacheReadiness(startAfterCheck: true);
             return;
         }
+        if (NeedsCampaignChoice()) { navigatePage(10); return; }
         StartSession(false);
     }
 
@@ -780,6 +784,7 @@ internal sealed partial class Launcher : Form
                     ? "A preparação falhou. Consulte launcher\\offline-cache.err.log."
                     : last.Substring(5);
             }
+            if (exit == 0 && ready && NeedsCampaignChoice()) navigatePage(10);
             return;
         }
 

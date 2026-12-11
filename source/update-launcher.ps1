@@ -26,7 +26,7 @@ function Get-AppRelease($Root) {
     $url="https://github.com/$slug/releases/download/$($release.tag_name)/$package"
     if ($asset.Count -ne 1 -or $asset[0].browser_download_url -cne $url -or $asset[0].size -le 0 -or $asset[0].size -gt 512MB -or
         $asset[0].digest -notmatch '^sha256:([a-f0-9]{64})$') { throw 'Pacote do launcher indisponível para este canal.' }
-    [pscustomobject]@{Version=$version;Url=$url;Size=$asset[0].size;Digest=$Matches[1];Channel='main'}
+    [pscustomobject]@{Version=$version;Url=$url;Size=$asset[0].size;Digest=$Matches[1];Channel='main';Notes=[string]$release.body}
 }
 
 function Assert-PlainPath($Path) {
@@ -120,7 +120,11 @@ try {
         [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
         $release=Get-AppRelease $root
         if ($release.Version -le (Get-AppVersion $exe)) { "CURRENT|$($release.Version)"; exit 0 }
-        if ($Mode -eq 'Check') { "AVAILABLE|$($release.Version)"; exit 0 }
+        if ($Mode -eq 'Check') {
+            "NOTES|$($release.Version)|$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($release.Notes)))"
+            "AVAILABLE|$($release.Version)"
+            exit 0
+        }
         Clear-AppWork $work
         [void][IO.Directory]::CreateDirectory($work)
         $plan=@(Stage-AppFiles $root $work $release)

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -86,6 +86,9 @@ internal sealed partial class Launcher
                 tab.Click += delegate { category.SelectedItem = name; };
                 categories.Controls.Add(tab);
             }
+            var savesButton = MakeButton("Saves", 90, false);
+            savesButton.Click += delegate { launcher.navigatePage(10); };
+            categories.Controls.Add(savesButton);
             grid.Controls.Add(categories, 0, 0);
             grid.SetColumnSpan(categories, 2);
             filters.Controls.Add(MakeLabel("Buscar", 10, Muted));
@@ -636,6 +639,7 @@ internal sealed partial class Launcher
                 foreach (var write in writes) snapshots[write.Key] = write.Value;
                 foreach (var option in changed) option.Value = option.Draft;
             }
+            if (owner.initialSetup && changed.Any(o => o.Key == "game_dir")) owner.ContinueInitialSetup();
             savedInEditor = true;
             RefreshChanges();
             owner.status.Text = changed.Length == 1 ? "Alteração salva para a próxima sessão." :

@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 internal sealed partial class Launcher
 {
-    internal const string CinemaVersion = "1.7.9";
+    internal const string CinemaVersion = "1.8.0";
     private Button appUpdate;
     private Label appVersionLabel;
     private bool appChecking, appApplying, appAvailable, appRecovery;
@@ -36,15 +36,69 @@ internal sealed partial class Launcher
                 status.Text = "Falha ao abrir o GitHub. " + ex.Message;
             }
         };
+        var changes = MakeButton("O que mudou", 126, false);
+        changes.Height = 36;
+        changes.TextAlign = ContentAlignment.MiddleCenter;
+        changes.Padding = Padding.Empty;
+        changes.Click += delegate { navigatePage(11); };
+        panel.Controls.Add(changes);
         panel.Controls.Add(repository);
         appVersionLabel.Location = new Point(23, 90);
         panel.Resize += delegate {
             repository.Location = new Point(23, panel.Height - 62);
-            appUpdate.Location = new Point(repository.Right + 10, repository.Top);
+            changes.Location = new Point(repository.Right + 6, repository.Top);
+            appUpdate.Location = new Point(changes.Right + 6, repository.Top);
         };
         appUpdate.Height = repository.Height;
     }
 
+    private ListBox launcherVersions;
+    private RichTextBox launcherNotes;
+    private readonly System.Collections.Generic.SortedDictionary<Version,string[]> noteIndex =
+        new System.Collections.Generic.SortedDictionary<Version,string[]>();
+
+    private void AddLauncherNote(string version,string title,string body) {
+        Version key = new Version(version);
+        noteIndex[key] = new[]{title,System.Text.RegularExpressions.Regex.Replace(body,@"(?im)^Créditos:.*$","").Trim()};
+        if (launcherVersions == null) return;
+        launcherVersions.BeginUpdate();
+        launcherVersions.Items.Clear();
+        foreach (Version v in noteIndex.Keys) launcherVersions.Items.Insert(0,v);
+        launcherVersions.SelectedIndex=0;
+        launcherVersions.EndUpdate();
+    }
+
+    private Control BuildLauncherNotes() {
+        using(var reader=new StreamReader(typeof(Launcher).Assembly.GetManifestResourceStream("Larp.ChangeLog"),Encoding.UTF8)){
+            foreach(string section in System.Text.RegularExpressions.Regex.Split(reader.ReadToEnd(),@"(?m)^## ")){
+                var m=System.Text.RegularExpressions.Regex.Match(section,@"^(\d+\.\d+(?:\.\d+)?)\s+—\s+([^\r\n]+)\r?\n([\s\S]*)");
+                if(m.Success) AddLauncherNote(m.Groups[1].Value,m.Groups[2].Value,m.Groups[3].Value);
+            }
+        }
+        var grid=new TableLayoutPanel{ColumnCount=2,RowCount=1,Padding=new Padding(14),BackColor=Surface};
+        Round(grid,12);
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,26));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,74));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        launcherVersions=new ListBox{Dock=DockStyle.Fill,IntegralHeight=false,BorderStyle=BorderStyle.None,
+            Font=new Font("Segoe UI Semibold",11),BackColor=Rail,ForeColor=Paper,AccessibleName="Versões do launcher"};
+        StyleList(launcherVersions);
+        launcherNotes=new RichTextBox{ReadOnly=true,WordWrap=true,DetectUrls=false,BorderStyle=BorderStyle.None,
+            BackColor=Rail,ForeColor=Paper,Dock=DockStyle.Fill,AccessibleName="Novidades do launcher"};
+        var detail=new Panel{Dock=DockStyle.Fill,BackColor=Rail,Padding=new Padding(22,16,14,12)};
+        detail.Controls.Add(new ScrollFrame(launcherNotes));
+        grid.Controls.Add(new ScrollFrame(launcherVersions),0,0);
+        grid.Controls.Add(detail,1,0);
+        launcherVersions.SelectedIndexChanged+=delegate {
+            Version version=launcherVersions.SelectedItem as Version;
+            if(version==null)return;
+            var info=noteIndex[version];
+            RenderReleaseNotes(launcherNotes,"Larp Launcher Project "+version,info[0],info[1]);
+        };
+        foreach(Version version in noteIndex.Keys)launcherVersions.Items.Insert(0,version);
+        if(launcherVersions.Items.Count>0)launcherVersions.SelectedIndex=0;
+        return grid;
+    }
     private void ReadAppUpdateResult()
     {
         string path = Path.Combine(root, "launcher", "self-update-result.txt");
@@ -86,7 +140,12 @@ internal sealed partial class Launcher
                         Close();
                         return;
                     }
-                    if (line.Contains("|")) reply = line;
+                    if (line.StartsWith("NOTES|")) {
+                        string[] parts = line.Split('|');
+                        Version tag;
+                        if (parts.Length == 3 && Version.TryParse(parts[1], out tag))
+                            AddLauncherNote(parts[1], "Atualização disponível", Encoding.UTF8.GetString(Convert.FromBase64String(parts[2])));
+                    } else if (line.Contains("|")) reply = line;
                 }
                 string error = await errors;
                 if (reply == null) throw new IOException(string.IsNullOrWhiteSpace(error) ? "Resposta indisponível." : error.Trim());
