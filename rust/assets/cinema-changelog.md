@@ -1,8 +1,21 @@
 # Histórico do Larp Launcher Project
 
-A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.8.4**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
+A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.8.5**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
+
+## 1.8.6-beta.1 — Catálogo e instalação de mods
+
+Esta é uma versão de teste para Windows. A versão estável continua na 1.8.5. Para voltar, abra **Atualizações**, selecione **Estável** e use **Voltar à estável**. A troca de canal não remove mods instalados.
+
+- Em **Mods → Explorar mods**, filtre por port e categoria, consulte as imagens e veja a proporção de relatos positivos no Port Watch. As avaliações da comunidade não garantem compatibilidade com a sua versão do port.
+- Marque **Só instalação direta** para baixar Menyoo DX12 4.1.0, VISE 0.4.0 ou Simple Camera 0.5.0. Instale o VISE antes do Simple Camera. O launcher verifica o SHA-256 dos pacotes e bloqueia conflitos conhecidos.
+- Em **Meus mods**, ative ou desative o Menyoo sem apagar as configurações. Os demais mods do catálogo têm instalação manual.
+- Corrigidas a validação do pacote FULL 1.3.1 AMD e a gravação do caminho do jogo para o PowerShell.
+
+**Limites do teste** — Os três pacotes foram instalados em pasta temporária. O funcionamento dentro do jogo e a combinação dos mods ainda precisam de validação. Mods executam código de terceiros. Use apenas projetos em que confia. A preparação de shaders pode atingir o tempo limite ao gravar o cache.
+
+**Como testar** — Extraia o ZIP em uma pasta separada e abra **Larp/LarpLauncher.exe**. O ZIP não inclui o jogo nem os mods.
 
 ## 1.8.5-beta.1 — Catálogo e instalação de mods
 

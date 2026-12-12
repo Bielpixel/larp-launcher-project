@@ -349,6 +349,9 @@ impl Library {
             |_| legacy.lines().any(|l| l.trim() == "intro=true"),
             |v| v.trim() == "1",
         );
+        s.studio.beta_channel = fs::read_to_string(s.root.join("launcher/studio-channel.txt"))
+            .map(|s| s.trim() == "beta")
+            .unwrap_or(env!("CARGO_PKG_VERSION").contains("-beta."));
         s.studio.check_on_start = fs::read_to_string(s.root.join("launcher/studio-auto-check"))
             .map_or_else(
                 |_| !legacy.lines().any(|l| l.trim() == "checkUpdates=false"),

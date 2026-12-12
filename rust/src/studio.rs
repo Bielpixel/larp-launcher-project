@@ -68,6 +68,8 @@ pub struct Studio {
     pub game_start: Option<std::time::SystemTime>,
     pub port: String,
     pub app: String,
+    pub beta_channel: bool,
+    pub app_target: String,
     pub update_available: bool,
     pub staged: bool,
     pub x: bool,
@@ -170,6 +172,11 @@ impl Library {
         )
     }
     fn app_job(&mut self, stage: bool) {
+        let target = if stage { self.studio.app_target.clone() } else { "check".to_string() };
+        self.studio.update_available = false;
+        self.studio.app_target.clear();
+        self.studio.staged = false;
+        self.studio.app = if stage { "Baixando e verificando…" } else { "Consultando o GitHub…" }.into();
         let exe = std::env::current_exe().unwrap();
         self.run(
             if stage { "stage" } else { "app" },
@@ -179,6 +186,10 @@ impl Library {
                 if stage { "Stage" } else { "Check" },
                 "-Exe",
                 &exe.to_string_lossy(),
+                "-Channel",
+                if self.studio.beta_channel { "beta" } else { "stable" },
+                "-Target",
+                &target,
                 "-Current",
                 env!("CARGO_PKG_VERSION"),
             ],
@@ -329,6 +340,7 @@ impl Library {
         }
         if let Some(x) = s.strip_prefix("RUSTAVAILABLE|") {
             self.studio.update_available = true;
+            self.studio.app_target = x.to_string();
             self.studio.app = format!("Versão {x} disponível.");
             return;
         }
@@ -801,6 +813,26 @@ impl Library {
             "Versão instalada   ·   {}",
             env!("CARGO_PKG_VERSION")
         ));
+        let mut beta = self.studio.beta_channel;
+        u.add_enabled_ui(idle, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Canal");
+                ui.selectable_value(&mut beta, false, "Estável");
+                ui.selectable_value(&mut beta, true, "Beta").on_hover_text("Inclui versões experimentais e estáveis.");
+            });
+        });
+        if beta != self.studio.beta_channel {
+            let path = self.root.join("launcher/studio-channel.txt");
+            match atomic(&path, if beta { b"beta" } else { b"stable" }) {
+                Ok(()) => {
+                    self.studio.beta_channel = beta;
+                    self.studio.launcher_notes = None;
+                    self.studio.app_note_tag.clear();
+                    self.app_job(false);
+                }
+                Err(e) => self.notice = format!("Não foi possível salvar o canal. {e}"),
+            }
+        }
         u.label(&self.studio.app);
         let mut actions = card_bottom(&mut u, project, 44.);
         actions.horizontal(|u| {
@@ -815,7 +847,11 @@ impl Library {
             let label = if self.studio.staged {
                 "Reiniciar e aplicar"
             } else if self.studio.update_available {
-                "Baixar atualização"
+                if !self.studio.beta_channel && env!("CARGO_PKG_VERSION").contains("-beta.") {
+                    "Voltar à estável"
+                } else {
+                    "Baixar atualização"
+                }
             } else {
                 "Verificar launcher"
             };
