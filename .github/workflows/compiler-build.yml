@@ -85,7 +85,7 @@ jobs:
           if ($LASTEXITCODE -or ($help -join ' ') -notmatch '--manifest-for') { throw 'CLI incompatível' }
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ fromJSON(inputs.item).key }}
+          name: ${{ fromJSON(toJSON(matrix.item)).key }}
           path: upstream/target/release/larp.exe
           if-no-files-found: error
   publish:

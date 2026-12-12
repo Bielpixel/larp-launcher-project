@@ -62,7 +62,8 @@ def identify(item):
         runtime = hashlib.sha256(z.read("Larp/bin/larp.exe")).hexdigest()
     if not re.search(r"(?im)^larp\.exe SHA-256:\s*" + runtime + r"\s*$", build):
         raise ValueError("Runtime hash disagrees with BUILD.txt")
-    if not re.search(r"(?im)^Larp(?:City)?\s+" + re.escape(item["build"]) + r"\s+.*Windows\s+" + item["channel"] + r"\b", build):
+    identity_build = item["build"].replace("-amd", "")
+    if not re.search(r"(?im)^Larp(?:City)?\s+" + re.escape(identity_build) + r"\s+.*Windows\s+" + item["channel"] + r"\b", build):
         raise ValueError("Unexpected build or GPU")
     commit = re.search(r"(?im)^Commit:\s*([a-f0-9]{40})\s*$", build)
     if not commit:
