@@ -4,6 +4,17 @@ A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
 
+## 1.8.6-beta.2 — Mods e Port Watch integrado
+
+- **Explorar mods** abre a página oficial do mod dentro do launcher. Use **Voltar ao catálogo** para retomar a seleção ou **Ficha rápida** para ver descrição, galeria, versões e compatibilidade no visual do launcher.
+- **Meus mods** mostra os pacotes reconhecidos, inclusive os desativados. Os controles de ativação valem na próxima sessão do jogo. Instale pela ficha em **Explorar mods**.
+- O catálogo tem 12 novos pacotes com instalação direta. Launchers e carregadores saíram da lista. Mods que exigem VISE precisam do VISE 0.4.0 instalado e ativo.
+- A página integrada usa o Microsoft Edge WebView2. A ficha rápida continua disponível em caso de falha na integração.
+
+As instalações dos pacotes foram testadas em pastas isoladas. A validação dos mods dentro do jogo continua pendente.
+
+Quem selecionou o canal **Beta** pode baixar a atualização pelo launcher. Para testar em uma pasta nova, extraia o ZIP e abra **Larp/LarpLauncher.exe**.
+
 ## 1.8.6-beta.1 — Catálogo e instalação de mods
 
 Esta é uma versão de teste para Windows. A versão estável continua na 1.8.5. Para voltar, abra **Atualizações**, selecione **Estável** e use **Voltar à estável**. A troca de canal não remove mods instalados.

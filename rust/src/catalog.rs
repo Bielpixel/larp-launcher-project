@@ -5,12 +5,11 @@ const PORTS: [&str; 3] = ["LarpCity", "larp-amd", "Smoothlarp"];
 const FEED: &str = "https://portwatch-vi.xyz/data/mods.json";
 const MENYOO: &str = "menyoo-dx12";
 use crate::mods::packages::Package;
-const CATEGORIES: [(&str, &str); 8] = [
+const CATEGORIES: [(&str, &str); 7] = [
     ("", "Todos"),
     ("menus", "Menus"),
     ("multiplayer", "Multijogador"),
     ("graphics", "Gráficos"),
-    ("hooks", "Carregadores"),
     ("fixes", "Correções"),
     ("fun", "Diversão"),
     ("other", "Outros"),
@@ -40,7 +39,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<Item>, String> {
             || !id
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
-            || row["category"] == "launchers"
+            || matches!(row["category"].as_str(), Some("launchers" | "hooks"))
             || row["gh"]["archived"] == true
         {
             continue;
@@ -138,6 +137,9 @@ fn picture(url: &str) -> Option<egui::ColorImage> {
 }
 #[derive(Default)]
 pub struct Catalog {
+    detail: Option<Detail>,
+    pub(crate) site_rect: Option<(String, Rect)>,
+    pub(crate) site_error: bool,
     pub explore: bool,
     started: bool,
     items: Vec<Item>,
@@ -155,7 +157,10 @@ pub struct Catalog {
 }
 impl Catalog {
     pub fn tabs(&mut self, u: &mut egui::Ui) {
-        if !self.started {
+        if self.detail.is_some() {
+            return;
+        }
+        if self.explore && !self.started {
             self.refresh()
         }
         if self.pending.as_ref().is_some_and(|t| t.is_finished()) {
@@ -180,6 +185,9 @@ impl Catalog {
         u.horizontal(|u| {
             u.selectable_value(&mut self.explore, false, "Meus mods");
             u.selectable_value(&mut self.explore, true, "Explorar mods");
+            if !self.explore {
+                return;
+            }
             if self.pending.is_some() {
                 u.spinner();
                 u.label("Consultando Port Watch…");
@@ -196,17 +204,6 @@ impl Catalog {
     fn refresh(&mut self) {
         self.started = true;
         self.pending = Some(std::thread::spawn(|| parse(&fetch(FEED, 6_000_000)?)))
-    }
-    pub fn local_preview(&mut self, u: &mut egui::Ui) {
-        let url = self
-            .items
-            .iter()
-            .find(|x| x.id == MENYOO)
-            .map(|x| x.picture.clone())
-            .unwrap_or_default();
-        self.preview(u, &url, 245.);
-        u.add_space(8.);
-        u.label("Menyoo DX12  ·  Menu de veículos, personalização e edição de cenários. O modo Co-op permite jogar com outras pessoas.");
     }
     fn preview(&mut self, u: &mut egui::Ui, url: &str, height: f32) {
         if self.photo.as_ref().is_some_and(|t| t.is_finished()) {
@@ -257,7 +254,17 @@ impl Catalog {
             MUTED,
         );
     }
-    pub fn view(&mut self, u: &mut egui::Ui, installed: [bool; 3], ready: bool, mode: &mut usize) {
+    pub fn view(
+        &mut self,
+        u: &mut egui::Ui,
+        installed: &[(Package, bool)],
+        ready: bool,
+        mode: &mut usize,
+    ) {
+        if let Some(detail) = self.detail.take() {
+            self.details(u, detail);
+            return;
+        }
         u.horizontal(|u| {
             for (i, label) in ["LarpCity", "Larp AMD", "Smoothlarp"].iter().enumerate() {
                 u.selectable_value(&mut self.port, i, *label);
@@ -321,7 +328,7 @@ impl Catalog {
                         let m = &self.items[i];
                         let (y, n) = m.votes[port];
                         let selected = m.id == self.selected;
-                        let label = if Package::from_id(&m.id).is_some_and(|p|installed[p as usize]) {
+                        let label = if Package::from_id(&m.id).is_some_and(|p|installed.iter().any(|(pkg,_)|*pkg==p)) {
                             "Instalado"
                         } else if n < 3 {
                             "Poucos relatos"
@@ -393,13 +400,15 @@ impl Catalog {
                             );
                             u.add_space(5.);
 if let Some(pkg)=Package::from_id(&id){
-let present=installed[pkg as usize];
+let present=installed.iter().any(|(p,_)|*p==pkg);
 if present{
 u.colored_label(ACCENT,format!("{}   ·   Instalado",pkg.title()));
-if pkg==Package::Menyoo && u.button("Gerenciar Menyoo").clicked(){self.explore=false}
-}else if pkg==Package::Camera && !installed[1]{
-u.label("Requer VISE 0.4.0. Depois de instalá-lo, volte a esta ficha.");
-if u.button("Ver VISE").clicked(){self.category=0;self.query.clear();self.selected="vise".into();}
+if u.button("Gerenciar").clicked(){self.explore=false}
+}else if pkg.needs_vise() && !installed.contains(&(Package::Vise,true)){
+u.label("Requer VISE 0.4.0 ativo.");
+if installed.contains(&(Package::Vise,false)) {
+if u.button("Gerenciar VISE").clicked(){self.explore=false}
+}
 }else{
 if pkg==Package::Menyoo{
 u.horizontal(|u|{for (i,name) in ["Trainer","Co-op","Ambos"].iter().enumerate(){u.selectable_value(mode,i,*name);}});
@@ -414,11 +423,7 @@ if !ready{u.label("Instale o port e aguarde o fim das tarefas.");}
 u.add_space(5.);
 u.label(desc);
 u.horizontal(|u|{
-                                if u.button("Ver no Port Watch").clicked() {
-                                    u.ctx().open_url(egui::OpenUrl::new_tab(format!(
-                                        "https://portwatch-vi.xyz/mods/#{id}"
-                                    )))
-                                }
+                                if u.button("Ver no Port Watch").clicked() { self.site_error = false; self.detail = Some(Detail::open(id.clone())); u.ctx().request_repaint(); }
                             });
                         });
                 });
@@ -428,6 +433,20 @@ u.horizontal(|u|{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_tab_does_not_fetch_catalog() {
+        let mut catalog = Catalog::default();
+        let ctx = egui::Context::default();
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |u| catalog.tabs(u));
+        });
+        assert!(
+            !catalog.started
+                && catalog.pending.is_none()
+                && catalog.photo.is_none()
+                && catalog.request.is_none()
+        );
+    }
     #[test]
     fn filter_smoke() {
         let ctx = egui::Context::default();
@@ -443,14 +462,14 @@ mod tests {
             c.direct = direct;
             c.selected.clear();
             let _ = ctx.run(Default::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| c.view(ui, [false; 3], true, &mut 0));
+                egui::CentralPanel::default().show(ctx, |ui| c.view(ui, &[], true, &mut 0));
             });
             assert_eq!(c.selected, expected);
         }
     }
     #[test]
     fn separate_ports() {
-        let data=br#"{"mods":[{"id":"m","works":[{"name":"LarpCity","yes":3,"n":4},{"name":"larp-amd","yes":0,"n":1}]},{"id":"l","category":"launchers","works":[{"name":"LarpCity","yes":2,"n":2}]}]}"#;
+        let data=br#"{"mods":[{"id":"m","works":[{"name":"LarpCity","yes":3,"n":4},{"name":"larp-amd","yes":0,"n":1}]},{"id":"l","category":"launchers","works":[{"name":"LarpCity","yes":2,"n":2}]},{"id":"vise","category":"hooks","works":[{"name":"LarpCity","yes":9,"n":9}]}]}"#;
         let items = parse(data).unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].votes, [(3, 4), (0, 1), (0, 0)]);
@@ -473,5 +492,165 @@ mod tests {
             println!("{name}: {count}");
         }
         assert!(picture(&m.picture).is_some());
+        let data = Detail::open(MENYOO.into())
+            .task
+            .unwrap()
+            .join()
+            .unwrap()
+            .unwrap();
+        assert_eq!(data["id"], MENYOO);
+        assert!(data["releases"].as_array().is_some_and(|v| !v.is_empty()));
+        assert!(data["gallery"].as_array().is_some_and(|v| !v.is_empty()));
+    }
+}
+#[derive(Default)]
+struct Detail {
+    id: String,
+    show_site: bool,
+    tab: usize,
+    image: usize,
+    data: Option<Result<Value, String>>,
+    task: Option<JoinHandle<Result<Value, String>>>,
+}
+
+impl Detail {
+    fn open(id: String) -> Self {
+        let lookup = id.clone();
+        let task = std::thread::spawn(move || {
+            let bytes = fetch("https://portwatch-vi.xyz/api/lab/mods", 8_000_000)?;
+            let mut feed: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            feed["mods"]
+                .as_array_mut()
+                .and_then(|mods| mods.iter_mut().find(|m| m["id"] == lookup))
+                .map(Value::take)
+                .ok_or_else(|| "A ficha completa está indisponível.".to_owned())
+        });
+        Self {
+            id,
+            show_site: true,
+            task: Some(task),
+            ..Self::default()
+        }
+    }
+}
+
+impl Catalog {
+    pub fn back_from_detail(&mut self) -> bool {
+        self.detail.take().is_some()
+    }
+
+    fn details(&mut self, u: &mut egui::Ui, mut detail: Detail) {
+        if detail.task.as_ref().is_some_and(|task| task.is_finished()) {
+            detail.data = detail.task.take().and_then(|task| task.join().ok());
+        }
+        let Some(item) = self.items.iter().find(|item| item.id == detail.id) else {
+            return;
+        };
+        let name = item.name.clone();
+        let description = item.description.clone();
+        let picture = item.picture.clone();
+        let votes = item.votes;
+        let mut back = false;
+        let site_url = format!("https://portwatch-vi.xyz/mods/#{}", detail.id);
+        u.horizontal(|u| {
+            back = u.button("← Voltar ao catálogo").clicked();
+            u.heading(name);
+            if !self.site_error {
+                u.selectable_value(&mut detail.show_site, true, "Página do Port Watch");
+                u.selectable_value(&mut detail.show_site, false, "Ficha rápida");
+            }
+            u.with_layout(egui::Layout::right_to_left(egui::Align::Center), |u| {
+                if u.button("Abrir no navegador ↗").clicked() {
+                    u.ctx().open_url(egui::OpenUrl::new_tab(format!(
+                        "https://portwatch-vi.xyz/mods/#{}",
+                        detail.id
+                    )));
+                }
+            });
+        });
+        if back {
+            u.ctx().request_repaint();
+            return;
+        }
+        u.add_space(10.);
+        if detail.show_site && !self.site_error {
+            let rect = u.available_rect_before_wrap().intersect(u.clip_rect());
+            self.site_rect = Some((site_url, rect.shrink(1.)));
+            self.detail = Some(detail);
+            return;
+        }
+        if self.site_error {
+            u.colored_label(MUTED, "Página integrada indisponível. Abra o site no navegador.");
+        }
+        u.horizontal(|u| {
+            for (i, label) in ["Descrição", "Galeria", "Versões", "Compatibilidade"]
+                .into_iter()
+                .enumerate()
+            {
+                u.selectable_value(&mut detail.tab, i, label);
+            }
+        });
+        u.separator();
+        if detail.task.is_some() {
+            u.ctx().request_repaint_after(Duration::from_millis(100));
+            u.horizontal(|u| {
+                u.spinner();
+                u.label("Carregando ficha do Port Watch…");
+            });
+        }
+        let data = detail.data.as_ref().and_then(|r| r.as_ref().ok());
+        egui::ScrollArea::vertical().id_salt(("portwatch-detail", &detail.id, detail.tab)).show(u, |u| {
+            match detail.tab {
+                0 => {
+                    u.label(description);
+                    if let Some(body) = data.and_then(|m| m["body"].as_str()).filter(|s| !s.trim().is_empty()) {
+                        u.add_space(12.);
+                        crate::reader::notes(u, body, &egui::FontFamily::Proportional);
+                    }
+                }
+                1 => {
+                    let mut photos = data.and_then(|m| m["gallery"].as_array()).into_iter()
+                        .flatten().filter_map(Value::as_str).take(8).collect::<Vec<_>>();
+                    if photos.is_empty() && !picture.is_empty() { photos.push(&picture); }
+                    if !photos.is_empty() {
+                        detail.image = detail.image.min(photos.len() - 1);
+                        u.horizontal(|u| {
+                            for i in 0..photos.len() {
+                                u.selectable_value(&mut detail.image, i, format!("Foto {}", i + 1));
+                            }
+                        });
+                        self.preview(u, photos[detail.image], 340.);
+                    } else if detail.task.is_none() {
+                        u.label("Nenhuma imagem disponível.");
+                    }
+                }
+                2 => {
+                    let releases = data.and_then(|m| m["releases"].as_array());
+                    if let Some(releases) = releases.filter(|r| !r.is_empty()) {
+                        let mut releases = releases.iter().collect::<Vec<_>>();
+                        releases.sort_by_key(|r| std::cmp::Reverse(r["publishedAt"].as_u64().unwrap_or(0)));
+                        for release in releases.into_iter().take(25) {
+                            u.heading(release["version"].as_str().unwrap_or("Versão"));
+                            if let Some(notes) = release["changelog"].as_str() {
+                                crate::reader::notes(u, notes, &egui::FontFamily::Proportional);
+                            }
+                            u.separator();
+                        }
+                    } else if detail.task.is_none() {
+                        u.label("Nenhuma versão disponível na ficha.");
+                    }
+                }
+                _ => {
+                    u.label("Relatos da comunidade no Port Watch");
+                    for (port, (yes, total)) in PORTS.into_iter().zip(votes) {
+                        if total > 0 { u.label(format!("{port} · {yes} de {total} relatos positivos")); }
+                    }
+                }
+            }
+            if matches!(detail.data, Some(Err(_))) {
+                u.colored_label(MUTED, "Ficha completa indisponível. A versão online pode ser aberta no navegador.");
+            }
+        });
+        self.detail = Some(detail);
     }
 }

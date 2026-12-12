@@ -80,6 +80,9 @@ fn toggle(bin: &Path, expected: &Status) -> io::Result<()> {
     }
     let (src, dst) = if *on { (ON, OFF) } else { (OFF, ON) };
     let (src, dst) = (bin.join(src), bin.join(dst));
+    move_exclusive(&src, &dst)
+}
+fn move_exclusive(src: &Path, dst: &Path) -> io::Result<()> {
     // A hard link fails if the destination already exists.
     fs::hard_link(&src, &dst)?;
     if let Err(e) = fs::remove_file(src) {
@@ -96,7 +99,7 @@ fn install(bin: &Path, zip: &Path, mode: usize) -> io::Result<()> {
     let mut file = fs::File::open(zip)?;
     if file.metadata()?.len() != 86097257 || hash(file.try_clone()?)? != ZIP {
         return Err(err(
-            "ZIP não reconhecido. Selecione o pacote Menyoo DX12 v4.1.0 Windows x64 compatível.",
+            "O download do Menyoo DX12 não corresponde à versão 4.1.0.",
         ));
     }
     file.rewind()?;
@@ -150,8 +153,8 @@ fn install(bin: &Path, zip: &Path, mode: usize) -> io::Result<()> {
 
 #[derive(Default)]
 pub struct Manager {
-    catalog: crate::catalog::Catalog,
-    installed: [bool; 2],
+    pub(crate) catalog: crate::catalog::Catalog,
+    installed: Vec<(Package, bool)>,
     progress: std::sync::Arc<std::sync::atomic::AtomicU64>,
     package: Option<Package>,
     status: Status,
@@ -182,22 +185,28 @@ impl Library {
             m.status = Status::Unknown;
         }
         if m.status == Status::Unknown {
-            m.installed = packages::detect(&bin);
-            m.status = inspect(&bin)
+            m.installed = packages::list(&bin);
+            m.status = inspect(&bin);
+            if let Status::Found(_, on) = m.status {
+                m.installed.insert(0, (Package::Menyoo, on));
+            }
         }
         ui.add_space(10.);
+        let prev = m.catalog.explore;
         m.catalog.tabs(ui);
+        if prev && !m.catalog.explore {
+            m.status = Status::Unknown;
+            m.message.clear();
+            ui.ctx().request_repaint();
+            return;
+        }
         if m.catalog.explore {
             if !m.message.is_empty() {
                 ui.colored_label(ACCENT, &m.message);
             }
             m.catalog.view(
                 ui,
-                [
-                    matches!(m.status, Status::Found(..)),
-                    m.installed[0],
-                    m.installed[1],
-                ],
+                &m.installed,
                 !active && bin.join("larp.exe").is_file(),
                 &mut m.mode,
             );
@@ -217,122 +226,76 @@ impl Library {
             }
             return;
         }
-        ui.columns(2, |cols| {
-        m.catalog.local_preview(&mut cols[1]);
-for (i,pkg) in [Package::Vise,Package::Camera].iter().enumerate(){
-if m.installed[i]{cols[1].colored_label(ACCENT,format!("{}  ·  Instalado",pkg.title()));}
-}
-        let ui=&mut cols[0];
-        ui.horizontal(|u| {
-            u.heading("Instalação local");
-            if u.add_enabled(m.task.is_none(), egui::Button::new("Verificar novamente"))
-                .clicked()
-            {
-                m.installed=packages::detect(&bin);
-            m.status = inspect(&bin);
-                m.message.clear()
-            }
-        });
-        ui.add_space(10.);
-        egui::Frame::new()
-            .fill(PANEL)
-            .corner_radius(14)
-            .inner_margin(22)
-            .show(ui, |u| {
-                u.set_width(u.available_width());
-                u.colored_label(ACCENT, "MOD LOCAL   /   WINDOWS x64");
-                u.add_space(8.);
-                u.label(RichText::new("Menyoo DX12").size(27.).strong().color(PAPER));
-                u.add_space(8.);
-                let mut action = None;
-                match m.status.clone() {
-                    Status::Found(i, on) => {
-                        u.colored_label(
-                            if on { C::from_rgb(125, 221, 199) } else { MUTED },
-                            format!(
-                                "{}   ·   v4.1.0   ·   {}",
-                                if on { "Ativo" } else { "Desativado" },
-                                MODES[i].1
-                            ),
-                        );
-                        u.add_space(12.);
-                        u.label(if on {
-                            "Pressione F7 no jogo para abrir o menu."
-                        } else {
-                            "O menu não será carregado ao iniciar o jogo."
+        if m.installed.is_empty() {
+            return;
+        }
+        if !m.message.is_empty() {
+            ui.colored_label(ACCENT, &m.message);
+        }
+        let installed = m.installed.clone();
+        let mut action = None;
+        if !installed.is_empty() {
+            let vise = installed.contains(&(Package::Vise, true));
+            egui::ScrollArea::vertical().id_salt("installed-mods").show(ui,|u|{
+                for &(pkg,on) in &installed {
+                    u.push_id(pkg.title(),|u|{
+                        egui::Frame::new().fill(PANEL).corner_radius(14).inner_margin(18).show(u,|u|{
+                            u.set_width(u.available_width());
+                            let waiting=on && pkg.needs_vise()&&!vise;
+                            u.horizontal(|u|{
+                                u.label(RichText::new(pkg.title()).size(20.).strong().color(PAPER));
+                                u.add_space(10.);
+                                u.colored_label(if waiting{ACCENT}else if on{C::from_rgb(125,221,199)}else{MUTED},
+                                    if waiting{"Aguardando VISE"}else if on{"Ativo"}else{"Desativado"});
+                                u.with_layout(egui::Layout::right_to_left(egui::Align::Center),|u|{
+                                    let btn=egui::Button::new(if on{"Desativar"}else{"Ativar"}).min_size(Vec2::new(108.,34.));
+                                    if u.add_enabled(!active,btn).clicked(){action=Some((pkg,on))}
+                                    if u.button("Abrir pasta").clicked(){
+                                        let folder=if pkg==Package::Menyoo{bin.join(DATA)}else{pkg.folder(&bin)};
+                                        if let Err(e)=std::process::Command::new("explorer.exe").arg(folder).spawn(){m.message=e.to_string()}
+                                    }
+                                });
+                            });
+                            if let (Package::Menyoo,Status::Found(i,_))=(pkg,&m.status){
+                                u.colored_label(MUTED,format!("{}   ·   F7 abre o menu no jogo",MODES[*i].1));
+                            }else if pkg==Package::Vise{
+                                u.colored_label(MUTED,"Ao desativar, os mods que dependem do VISE ficam em espera.");
+                            }else if pkg.needs_vise(){u.colored_label(MUTED,"Requer VISE");}
                         });
-                        u.label("Desativar mantém as configurações, veículos e trajes salvos.");
-                        u.add_space(16.);
-                        u.horizontal(|u| {
-                            if u.add_enabled(!active, egui::Button::new(if on { "Desativar" } else { "Ativar" }))
-                                .clicked()
-                            {
-                                action = Some(None)
-                            }
-                            if u.button("Abrir pasta do mod").clicked() {
-                                if let Err(e) = std::process::Command::new("explorer.exe").arg(bin.join(DATA)).spawn() {
-                                    m.message = e.to_string()
-                                }
-                            }
-                        });
-                    }
-                    Status::Empty => {
-                        u.label("Não instalado   ·   Pacote compatível v4.1.0");
-                        u.add_space(12.);
-                        u.horizontal(|u| {
-                            for (i, mode) in MODES.iter().enumerate() {
-                                u.selectable_value(&mut m.mode, i, mode.1);
-                            }
-                        });
-                        u.add_space(10.);
-                        u.label(
-                            "Use o ZIP original do Menyoo DX12 para Windows x64. O mod executa código dentro do jogo.",
-                        );
-                        u.add_space(14.);
-                        if u.add_enabled(
-                            !active,
-                            egui::Button::new(RichText::new("Instalar do ZIP").color(BASE).strong()).fill(ACCENT),
-                        )
-                        .clicked()
-                        {
-                            if let Some(path) = rfd::FileDialog::new().add_filter("Menyoo DX12", &["zip"]).pick_file() {
-                                action = Some(Some(path))
-                            }
-                        }
-                    }
-                    Status::Blocked(msg) => {
-                        u.colored_label(ACCENT, msg);
-                    }
-                    _ => {}
-                }
-                if active {
-                    u.label("Aguarde o fim da tarefa ou feche o jogo para alterar mods.");
-                }
-                if let Some(path) = action {
-                    if jobs::external_runtime() {
-                        m.message = "Feche o jogo e o preparador antes de continuar.".into()
-                    } else if let Some(path) = path {
-                        let mode = m.mode;
-                        m.package=None; m.task = Some(std::thread::spawn(move || install(&bin, &path, mode)));
-                        m.message.clear()
-                    } else {
-                        m.message = match toggle(&bin, &m.status) {
-                            Ok(()) => "Alteração salva para a próxima sessão.".into(),
-                            Err(e) => e.to_string(),
-                        };
-                        m.installed=packages::detect(&bin);
-            m.status = inspect(&bin)
-                    }
+                        u.add_space(6.);
+                    });
                 }
             });
-        ui.add_space(12.);
-        ui.colored_label(ACCENT, &m.message);
-        });
+        }
+        if let Some((pkg, on)) = action {
+            let result = if jobs::external_runtime() {
+                Err(err("Feche o jogo e o preparador."))
+            } else if pkg == Package::Menyoo {
+                toggle(&bin, &m.status)
+            } else {
+                packages::switch(&bin, pkg, on)
+            };
+            m.message = match result {
+                Ok(()) => format!(
+                    "{} {} para a próxima sessão.",
+                    pkg.title(),
+                    if on { "desativado" } else { "ativado" }
+                ),
+                Err(e) => e.to_string(),
+            };
+            m.status = Status::Unknown;
+            ui.ctx().request_repaint();
+        }
     }
 }
+
 impl Manager {
+    pub fn back_from_detail(&mut self) -> bool {
+        self.catalog.back_from_detail()
+    }
     pub fn reset(&mut self) {
-        self.status = Status::Unknown
+        self.status = Status::Unknown;
+        self.message.clear();
     }
     pub fn show_progress(&self, ui: &mut egui::Ui) {
         ui.add_space(ui.available_height() * 0.36);

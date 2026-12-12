@@ -140,6 +140,7 @@ enum Page {
 
 struct Library {
     mods: mods::Manager,
+    port_watch: Option<(String, wry::WebView, wry::Rect, bool)>,
     diag: diagnostics::Diagnostics,
     root: PathBuf,
     art: egui::TextureHandle,
@@ -315,6 +316,7 @@ impl Library {
         );
         let mut s = Self {
             mods: Default::default(),
+            port_watch: None,
             diag: Default::default(),
             numeral,
             logo,
@@ -506,6 +508,7 @@ impl Library {
         )
     }
     fn go_back(&mut self) {
+        if self.page == Page::Mods && self.mods.back_from_detail() { return; }
         let (page, tab) = self.diag.previous.pop().unwrap_or((Page::Library, 0));
         self.page = page;
         match page {
@@ -1148,9 +1151,11 @@ impl Library {
     }
 }
 impl eframe::App for Library {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.mods.catalog.site_rect = None;
         self.poll();
         if self.mods.busy() {
+            self.port_watch = None;
             egui::CentralPanel::default().show(ctx, |ui| {
                 self.mods.show_progress(ui);
             });
@@ -1441,6 +1446,7 @@ impl eframe::App for Library {
                     }
                 }
             });
+        self.sync_port_watch(ctx, frame);
     }
 }
 fn launcher_icon() -> egui::IconData {
@@ -1546,5 +1552,72 @@ mod tests {
     #[test]
     fn missing_save_is_empty() {
         assert!(mission(Path::new("absent-test-save-folder")).is_none());
+    }
+}
+impl Library {
+    fn sync_port_watch(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        let Some((url, rect)) = self.mods.catalog.site_rect.take().filter(|(_, rect)| {
+            self.page == Page::Mods && rect.is_positive()
+        }) else {
+            if let Some((_, webview, _, visible)) = &mut self.port_watch {
+                if *visible {
+                    let _ = webview.set_visible(false);
+                    *visible = false;
+                }
+            }
+            return;
+        };
+        let scale = ctx.pixels_per_point();
+        let bounds = wry::Rect {
+            position: wry::dpi::PhysicalPosition::new(
+                (rect.min.x * scale).round() as i32,
+                (rect.min.y * scale).round() as i32,
+            ).into(),
+            size: wry::dpi::PhysicalSize::new(
+                (rect.width() * scale).round() as u32,
+                (rect.height() * scale).round() as u32,
+            ).into(),
+        };
+        if let Some((previous, webview, last_bounds, visible)) = &mut self.port_watch {
+            let result = (|| -> wry::Result<()> {
+                if *previous != url {
+                    webview.load_url(&url)?;
+                    *previous = url;
+                }
+                if *last_bounds != bounds {
+                    webview.set_bounds(bounds)?;
+                    *last_bounds = bounds;
+                }
+                if !*visible {
+                    webview.set_visible(true)?;
+                    *visible = true;
+                }
+                Ok(())
+            })();
+            if let Err(error) = result {
+                let _ = webview.set_visible(false);
+                *visible = false;
+                self.mods.catalog.site_error = true;
+                self.notice = format!("Não foi possível abrir o Port Watch integrado. {error}");
+                ctx.request_repaint();
+            }
+            return;
+        }
+        match wry::WebViewBuilder::new()
+            .with_url(&url)
+            .with_bounds(bounds)
+            .with_incognito(true)
+            .with_navigation_handler(|url| url.starts_with("https://portwatch-vi.xyz/"))
+            .with_download_started_handler(|_, _| false)
+            .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
+            .build_as_child(frame)
+        {
+            Ok(webview) => self.port_watch = Some((url, webview, bounds, true)),
+            Err(error) => {
+                self.mods.catalog.site_error = true;
+                self.notice = format!("Não foi possível abrir o Port Watch integrado. {error}");
+                ctx.request_repaint();
+            }
+        }
     }
 }
