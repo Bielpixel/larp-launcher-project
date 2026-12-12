@@ -5,16 +5,45 @@ on:
       item:
         required: true
         type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Versão específica do port (opcional)"
+        required: false
+        type: string
 jobs:
+  discover:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.find.outputs.matrix }}
+      pending: ${{ steps.find.outputs.pending }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: find
+        env:
+          TARGET_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/compilers.py discover
   build:
+    needs: discover
+    if: github.event_name == 'workflow_call' || needs.discover.outputs.pending == 'true'
     runs-on: windows-2022
     timeout-minutes: 90
     permissions:
       contents: read
     env:
-      BUILD_ITEM: ${{ inputs.item }}
+      BUILD_ITEM: ${{ github.event_name == 'workflow_call' && inputs.item || toJSON(matrix.item) }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        item: ${{ github.event_name == 'workflow_call' && fromJSON(format('[{0}]', inputs.item)) || fromJSON(needs.discover.outputs.matrix) }}
     outputs:
       runtime: ${{ steps.identity.outputs.runtime }}
+      item: ${{ toJSON(matrix.item) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,27 +89,33 @@ jobs:
           path: upstream/target/release/larp.exe
           if-no-files-found: error
   publish:
-    needs: build
+    needs: [discover, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        item: ${{ github.event_name == 'workflow_call' && fromJSON(format('[{0}]', inputs.item)) || fromJSON(needs.discover.outputs.matrix) }}
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ fromJSON(inputs.item).key }}
+          name: ${{ fromJSON(toJSON(matrix.item)).key }}
       - name: Publicar binário compatível com o SHA-256 do runtime
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          KEY: ${{ fromJSON(inputs.item).key }}
-          DIGEST: ${{ fromJSON(inputs.item).digest }}
-          RUNTIME: ${{ needs.build.outputs.runtime }}
+          ITEM: ${{ toJSON(matrix.item) }}
         run: |
           set -eu
-          name="larp-offline-$RUNTIME.exe"
+          key=$(python3 -c 'import json, os; print(json.loads(os.environ["ITEM"])["key"])')
+          digest=$(python3 -c 'import json, os; print(json.loads(os.environ["ITEM"])["digest"])')
+          runtime=$(sha256sum larp.exe | cut -d' ' -f1)
+          name="larp-offline-$runtime.exe"
           mv larp.exe "$name"
-          if ! gh release view "$KEY" >/dev/null 2>&1; then
-            gh release create "$KEY" --target "${GITHUB_REF_NAME}" --prerelease --latest=false --title "Larp Launcher Project — $KEY" --notes 'Build automático. CLI verificada. Validação em GPU pendente.'
+          if ! gh release view "$key" >/dev/null 2>&1; then
+            gh release create "$key" --target "${GITHUB_REF_NAME}" --prerelease --latest=false --title "Larp Launcher Project — $key" --notes 'Build automático. CLI verificada. Validação em GPU pendente.'
           fi
           sha256sum "$name" | cut -d' ' -f1 > "$name.sha256"
-          gh release upload "$KEY" "$name#$DIGEST" "$name.sha256" --clobber
+          gh release upload "$key" "$name#$digest" "$name.sha256" --clobber
