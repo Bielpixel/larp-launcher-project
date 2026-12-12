@@ -13,7 +13,7 @@ on:
         type: string
 jobs:
   discover:
-    if: github.event_name == 'workflow_dispatch'
+    if: inputs.item == ''
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.find.outputs.matrix }}
@@ -29,21 +29,18 @@ jobs:
         run: python .github/scripts/compilers.py discover
   build:
     needs: discover
-    if: github.event_name == 'workflow_call' || needs.discover.outputs.pending == 'true'
+    if: always() && !cancelled() && (inputs.item != '' || needs.discover.outputs.pending == 'true')
     runs-on: windows-2022
     timeout-minutes: 90
     permissions:
       contents: read
     env:
-      BUILD_ITEM: ${{ github.event_name == 'workflow_call' && inputs.item || toJSON(matrix.item) }}
+      BUILD_ITEM: ${{ toJSON(matrix.item) }}
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
-        item: ${{ github.event_name == 'workflow_call' && fromJSON(format('[{0}]', inputs.item)) || fromJSON(needs.discover.outputs.matrix) }}
-    outputs:
-      runtime: ${{ steps.identity.outputs.runtime }}
-      item: ${{ toJSON(matrix.item) }}
+        item: ${{ inputs.item != '' && fromJSON(format('[{0}]', inputs.item)) || fromJSON(needs.discover.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,13 +80,20 @@ jobs:
           if ($LASTEXITCODE) { throw 'Falha no build offline' }
           $help = & ./target/release/larp.exe warm-cache --help
           if ($LASTEXITCODE -or ($help -join ' ') -notmatch '--manifest-for') { throw 'CLI incompatível' }
+      - name: Nomear pelo SHA-256 do executável oficial
+        env:
+          RUNTIME: ${{ steps.identity.outputs.runtime }}
+        run: |
+          if ($env:RUNTIME -cnotmatch '^[a-f0-9]{64}$') { throw 'SHA-256 inválido' }
+          Copy-Item upstream/target/release/larp.exe "larp-offline-$env:RUNTIME.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ fromJSON(toJSON(matrix.item)).key }}
-          path: upstream/target/release/larp.exe
+          path: larp-offline-${{ steps.identity.outputs.runtime }}.exe
           if-no-files-found: error
   publish:
     needs: [discover, build]
+    if: always() && !cancelled() && needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -97,7 +101,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        item: ${{ github.event_name == 'workflow_call' && fromJSON(format('[{0}]', inputs.item)) || fromJSON(needs.discover.outputs.matrix) }}
+        item: ${{ inputs.item != '' && fromJSON(format('[{0}]', inputs.item)) || fromJSON(needs.discover.outputs.matrix) }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -111,9 +115,10 @@ jobs:
           set -eu
           key=$(python3 -c 'import json, os; print(json.loads(os.environ["ITEM"])["key"])')
           digest=$(python3 -c 'import json, os; print(json.loads(os.environ["ITEM"])["digest"])')
-          runtime=$(sha256sum larp.exe | cut -d' ' -f1)
-          name="larp-offline-$runtime.exe"
-          mv larp.exe "$name"
+          files=(larp-offline-*.exe)
+          test "${#files[@]}" -eq 1
+          name="${files[0]}"
+          [[ "$name" =~ ^larp-offline-[a-f0-9]{64}\.exe$ ]]
           if ! gh release view "$key" >/dev/null 2>&1; then
             gh release create "$key" --target "${GITHUB_REF_NAME}" --prerelease --latest=false --title "Larp Launcher Project — $key" --notes 'Build automático. CLI verificada. Validação em GPU pendente.'
           fi

@@ -42,11 +42,15 @@ def discover():
                 if not m or m[1] not in {tag, tag + "-amd"} or asset["state"] != "uploaded":
                     continue
                 channel = "amd" if m[2] == "-amd" else "nvidia"
-                key = f"compiler-{channel}-{m[1]}"
+                key = f"compiler-{channel}-{tag}"
                 digest = asset.get("digest") or ""
                 if not re.fullmatch("sha256:[a-f0-9]{64}", digest):
                     raise ValueError("Missing official SHA-256 for " + asset["name"])
-                if any(a["label"] == digest and a["state"] == "uploaded" for a in existing.get(key, [])):
+                if any(
+                    a["label"] == digest and a["state"] == "uploaded"
+                    and a["name"] != "larp-offline-" + (a.get("digest") or "").removeprefix("sha256:") + ".exe"
+                    for a in existing.get(key, [])
+                ):
                     continue
                 result.append(dict(tag=tag, build=m[1], channel=channel, asset=asset["name"], digest=digest, key=key))
     return result
@@ -62,7 +66,7 @@ def identify(item):
         runtime = hashlib.sha256(z.read("Larp/bin/larp.exe")).hexdigest()
     if not re.search(r"(?im)^larp\.exe SHA-256:\s*" + runtime + r"\s*$", build):
         raise ValueError("Runtime hash disagrees with BUILD.txt")
-    identity_build = item["build"].replace("-amd", "")
+    identity_build = item["tag"]
     if not re.search(r"(?im)^Larp(?:City)?\s+" + re.escape(identity_build) + r"\s+.*Windows\s+" + item["channel"] + r"\b", build):
         raise ValueError("Unexpected build or GPU")
     commit = re.search(r"(?im)^Commit:\s*([a-f0-9]{40})\s*$", build)
