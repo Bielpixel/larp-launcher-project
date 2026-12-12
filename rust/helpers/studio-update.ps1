@@ -1,4 +1,4 @@
-﻿param([ValidateSet('Check','Stage','Apply')]$Mode,[string]$Exe,[string]$Current,[int]$ParentId)
+param([ValidateSet('Check','Stage','Apply')]$Mode,[string]$Exe,[string]$Current,[int]$ParentId,[ValidateSet('stable','beta')][string]$Channel='stable',[string]$Target='')
 $ErrorActionPreference='Stop'
 $repo='Bielpixel/larp-launcher-project'
 $work=Join-Path ([IO.Path]::GetDirectoryName($Exe)) '.studio-update'
@@ -13,12 +13,44 @@ if($Mode -eq 'Apply'){
  try{Start-Process -FilePath $Exe -WorkingDirectory ([IO.Path]::GetDirectoryName($Exe))}catch{[IO.File]::Replace($old,$Exe,$null);throw}
  exit
 }
-$r=Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{'User-Agent'='Larp-Studio'} -TimeoutSec 25
-if($r.tag_name -notmatch '^v(\d+\.\d+\.\d+)$'){throw 'Tag desconhecida.'}
-$v=[version]$Matches[1]
+function Find-LauncherRelease($Stable,$List) {
+ if($Stable.tag_name -cnotmatch '^v(\d+\.\d+\.\d+)$' -or $Stable.draft -or $Stable.prerelease){throw 'Versao estavel invalida.'}
+ $best=[version]$Matches[1]
+ $revision=0
+ $winner=$Stable
+ foreach($entry in $List){
+  if($entry.draft -or !$entry.prerelease -or $entry.tag_name -cnotmatch '^v(\d+\.\d+\.\d+)-beta\.([1-9]\d*)$'){continue}
+  $base=[version]$Matches[1]
+  $number=[int]$Matches[2]
+  if($base -lt $best -or ($base -eq $best -and ($revision -eq 0 -or $number -le $revision))){continue}
+  if(!($entry.assets | Where-Object {$_.name -ceq 'LarpBiblioteca.exe' -and $_.state -eq 'uploaded'})){continue}
+  $winner=$entry
+  $best=$base
+  $revision=$number
+ }
+ return $winner
+}
+function Test-LauncherUpdate([string]$Installed,[string]$Candidate,[string]$Track){
+ if($Installed -notmatch '^(\d+\.\d+\.\d+)(?:-beta\.(\d+))?$'){throw 'Versao local invalida.'}
+ $own=[version]$Matches[1]
+ $oldBeta=[int]$Matches[2]
+ if($Candidate -notmatch '^v(\d+\.\d+\.\d+)(?:-beta\.(\d+))?$'){throw 'Versao remota invalida.'}
+ $next=[version]$Matches[1]
+ $newBeta=[int]$Matches[2]
+ if($Track -eq 'stable'){return !$newBeta -and ($oldBeta -gt 0 -or $next -gt $own)}
+ return $next -gt $own -or ($next -eq $own -and $oldBeta -gt 0 -and (!$newBeta -or $newBeta -gt $oldBeta))
+}
+$headers=@{'User-Agent'='Larp-Studio'}
+$stable=Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers $headers -TimeoutSec 25
+$list=@()
+if($Channel -eq 'beta'){
+ $list=Invoke-RestMethod "https://api.github.com/repos/$repo/releases?per_page=100" -Headers $headers -TimeoutSec 25
+}
+$r=Find-LauncherRelease $stable $list
+$v=$r.tag_name.Substring(1)
 if($Mode -eq 'Check' -and $r.body){"APPNOTES|$($r.tag_name)|$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$r.body)))"}
-$own=[version]($Current.Split('-')[0])
-if($v -lt $own -or ($v -eq $own -and !$Current.Contains('-'))){"Previa em dia. Release publica: $($r.tag_name)";exit}
+if(!(Test-LauncherUpdate $Current $r.tag_name $Channel)){"Launcher em dia. Canal $Channel / $($r.tag_name)";exit}
+if($Mode -eq 'Stage' -and $Target -cne $v){throw 'A versao mudou. Verifique o launcher novamente.'}
 $a=@($r.assets | Where-Object {$_.name -ceq 'LarpBiblioteca.exe' -and $_.state -eq 'uploaded'})
 if($a.Count -ne 1){'Release sem executavel Rust.';exit}
 $url="https://github.com/$repo/releases/download/$($r.tag_name)/LarpBiblioteca.exe"

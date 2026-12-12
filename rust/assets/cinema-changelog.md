@@ -1,8 +1,18 @@
 # Histórico do Larp Launcher Project
 
-A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.8.4**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
+A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.8.5**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
+
+## 1.8.5 — Canais de atualização
+
+Em **Atualizações → Verificar atualização → Repositório do launcher**, escolha **Estável** ou **Beta**. A preferência fica salva nesta instalação. O canal do port LarpCity continua independente.
+
+- **Estável** é o padrão. Esta versão mantém os recursos da 1.8.4 e acrescenta a seleção de canal.
+- **Beta** inclui versões experimentais e estáveis. Para testar os mods, escolha Beta e aguarde a consulta. Clique em **Baixar atualização** e depois em **Reiniciar e aplicar**.
+- Para sair da beta, selecione Estável, clique em **Voltar à estável** e reinicie pelo launcher. A troca do launcher não desinstala mods.
+
+Quem usa a 1.8.4 pode instalar esta atualização pelo próprio launcher. Para uma instalação nova, extraia o ZIP e abra **Larp/LarpLauncher.exe**.
 
 ## 1.8.4 — Otimizar para meu PC
 
