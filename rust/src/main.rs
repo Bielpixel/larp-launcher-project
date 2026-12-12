@@ -1398,6 +1398,7 @@ impl eframe::App for Library {
                         &self.root,
                         &mut self.notice,
                         self.studio.job.is_none(),
+                        &mut self.studio.x,
                     );
                     if lacked_path && self.location_ok() {
                         self.start_preparation();

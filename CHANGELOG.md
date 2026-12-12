@@ -1,8 +1,16 @@
 # Histórico do Larp Launcher Project
 
-A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.8.3**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
+A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.8.4**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
+
+## 1.8.4 — Otimizar para meu PC
+
+Em **Configurações → Ajustes rápidos**, clique em **Otimizar para meu PC** para comparar seus ajustes com as recomendações do próprio Larp. Confira as diferenças e as dicas do port antes de clicar em **Aplicar recomendações**.
+
+- O perfil Series S ou X fica sincronizado com o menu do port ao aplicar a mudança sugerida.
+- O launcher protege edições pendentes e pede uma nova análise se os arquivos mudarem durante a revisão.
+- A análise requer um port com o comando `recommend` e um arquivo de configurações criado pelo jogo. Testada no LarpCity 1.3.1 com Radeon RX 6700 XT.
 
 ## 1.8.3 — Interface Cinema em Rust
 

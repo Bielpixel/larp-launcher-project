@@ -4,6 +4,8 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
 };
+#[path = "advisor.rs"]
+mod advisor;
 const FILES: [(&str, &str); 4] = [
     ("Gráficos", "data/7952987A/settings.ini"),
     ("Runtime", "options.ini"),
@@ -396,6 +398,7 @@ fn personal() -> PathBuf {
 }
 #[derive(Default)]
 pub struct Settings {
+    advisor: advisor::Advisor,
     tab: usize,
     pub group: usize,
     preset: usize,
@@ -517,7 +520,14 @@ impl Settings {
             }
         }
     }
-    pub fn ui(&mut self, ui: &mut egui::Ui, root: &Path, notice: &mut String, enabled: bool) {
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        root: &Path,
+        notice: &mut String,
+        enabled: bool,
+        x: &mut bool,
+    ) {
         for i in 0..4 {
             self.ensure(root, i);
         }
@@ -546,31 +556,34 @@ impl Settings {
                     .inner_margin(16)
                     .show(&mut cols[1], |u| {
                         u.set_min_width(u.available_width());
-                        u.label("Preset gráfico");
-                        egui::ComboBox::from_id_salt("preset")
-                            .selected_text(PRESETS[self.preset])
-                            .show_ui(u, |u| {
-                                for (i, p) in PRESETS.iter().enumerate() {
-                                    if i < 3 || personal().is_file() {
-                                        u.selectable_value(&mut self.preset, i, *p);
+                        if self.advisor.review.is_none() && self.advisor.pending.is_none() {
+                            u.label("Preset gráfico");
+                            egui::ComboBox::from_id_salt("preset")
+                                .selected_text(PRESETS[self.preset])
+                                .show_ui(u, |u| {
+                                    for (i, p) in PRESETS.iter().enumerate() {
+                                        if i < 3 || personal().is_file() {
+                                            u.selectable_value(&mut self.preset, i, *p);
+                                        }
                                     }
+                                });
+                            if u.button("Usar preset").clicked() {
+                                *notice = match self.use_preset() {
+                                    Ok(()) => "Preset carregado. Revise antes de salvar.".into(),
+                                    Err(e) => e.to_string(),
                                 }
-                            });
-                        if u.button("Usar preset").clicked() {
-                            *notice = match self.use_preset() {
-                                Ok(()) => "Preset carregado. Revise antes de salvar.".into(),
-                                Err(e) => e.to_string(),
+                            }
+                            if u.button("Guardar preset").clicked() {
+                                *notice = match atomic(&personal(), self.preset_data().as_bytes()) {
+                                    Ok(()) => {
+                                        self.preset = 3;
+                                        "Meu preset guardado.".into()
+                                    }
+                                    Err(e) => e.to_string(),
+                                }
                             }
                         }
-                        if u.button("Guardar preset").clicked() {
-                            *notice = match atomic(&personal(), self.preset_data().as_bytes()) {
-                                Ok(()) => {
-                                    self.preset = 3;
-                                    "Meu preset guardado.".into()
-                                }
-                                Err(e) => e.to_string(),
-                            }
-                        }
+                        self.advisor_ui(u, root, x, enabled, notice);
                     });
             });
         } else {
