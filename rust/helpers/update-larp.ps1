@@ -30,7 +30,18 @@ function Get-Build([string]$Path) {
     $tag = $Matches[1]
     $channel = if ($tag -match '-amd' -or $contents -match '(?im)^Branch:\s*amd-test\s*$|^[^\r\n]*Windows[^\r\n]*AMD') { 'amd' } else { 'nvidia' }
     $hash = if ($contents -match '(?im)^larp\.exe SHA-256:\s*([a-f0-9]{64})\s*$') { $Matches[1] }
-    [pscustomobject]@{ Tag = $tag; Channel = $channel; Hash = $hash }
+    $platform = if ($contents -match '(?i)^\s*(?:Larp(?:City)?\s+)?v[^\s]+\s+-\s+Windows\s+(AMD|NVIDIA)\b') { $Matches[1].ToLowerInvariant() }
+    [pscustomobject]@{ Tag = $tag; Channel = $channel; Hash = $hash; Platform = $platform }
+}
+
+function Assert-BuildMatch($Build, [string]$Tag, [string]$Channel) {
+    # Shared stable releases can put the GPU suffix only in the asset name.
+    $shared = $Build.Tag -match '^v[0-9]+\.[0-9]+\.[0-9]+$' -and
+        $Tag -eq "$($Build.Tag)-$Channel" -and $Build.Platform -eq $Channel
+    if ($Build.Channel -ne $Channel -or ($Build.Platform -and $Build.Platform -ne $Channel) -or
+        ($Build.Tag -ne $Tag -and !$shared)) {
+        throw "Pacote incompatível. Esperado $Tag ($Channel), encontrado $($Build.Tag) ($($Build.Channel))."
+    }
 }
 
 function Get-Gpu([string]$InstalledChannel) {
@@ -120,7 +131,7 @@ function Expand-Update([string]$Archive, [string]$Stage, [string]$Tag, [string]$
     }
     if ($Full -and !$seen.Contains('bin/D3D12/D3D12Core.dll')) { throw 'O pacote FULL não inclui o DirectX Agility SDK.' }
     $build = Get-Build (Join-Path $Stage 'BUILD.txt')
-    if ($build.Tag -ne $Tag -or $build.Channel -ne $Channel) { throw 'A versão ou o canal no ZIP diverge da release escolhida.' }
+    Assert-BuildMatch $build $Tag $Channel
     if (-not $build.Hash -or (Get-FileHash -LiteralPath (Join-Path $Stage 'bin/larp.exe') -Algorithm SHA256).Hash -ne $build.Hash) {
         throw 'A integridade do larp.exe não pôde ser confirmada.'
     }
@@ -326,9 +337,11 @@ try {
     if ($packageType -eq 'FULL') {
         Assert-NormalPath $root 'launcher/initial-cache.pending'
         [IO.Directory]::CreateDirectory((Join-Path $root 'launcher')) | Out-Null
-        [IO.File]::WriteAllText((Join-Path $root 'launcher/initial-cache.pending'), $update.Tag)
     }
     Install-Update $root $transaction $archive $update.Tag $gpu.Channel ($packageType -eq "FULL")
+    if ($packageType -eq 'FULL') {
+        [IO.File]::WriteAllText((Join-Path $root 'launcher/initial-cache.pending'), $update.Tag)
+    }
     Clear-Transaction $root $transaction
     "STATE|current|$($update.Tag)"
     "OK|Instalado $($update.Tag) no canal $($gpu.Channel.ToUpperInvariant())."

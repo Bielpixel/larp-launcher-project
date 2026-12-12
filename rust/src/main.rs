@@ -3,6 +3,8 @@
 mod diagnostics;
 mod island;
 mod jobs;
+mod mods;
+mod catalog;
 mod reader;
 mod settings;
 mod storage;
@@ -124,6 +126,7 @@ fn transition_offset(seconds: f64) -> f32 {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
+    Mods,
     System,
     Search,
     Activity,
@@ -136,6 +139,7 @@ enum Page {
 }
 
 struct Library {
+    mods: mods::Manager,
     diag: diagnostics::Diagnostics,
     root: PathBuf,
     art: egui::TextureHandle,
@@ -310,6 +314,7 @@ impl Library {
             Default::default(),
         );
         let mut s = Self {
+            mods: Default::default(),
             diag: Default::default(),
             numeral,
             logo,
@@ -395,6 +400,7 @@ impl Library {
                 s.studio.notes_tab = 1;
             }
             Some("--updates") => s.page = Page::Updates,
+            Some("--mods") => s.page = Page::Mods,
             Some("--cache") => s.page = Page::Cache,
             _ => {}
         }
@@ -1141,6 +1147,14 @@ impl Library {
 impl eframe::App for Library {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll();
+        if self.mods.busy() {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                self.mods.show_progress(ui);
+            });
+            ctx.request_repaint();
+            return;
+        }
+        if self.page != Page::Mods { self.mods.reset(); }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowLeft)) {
             self.go_back();
         }
@@ -1184,6 +1198,7 @@ impl eframe::App for Library {
                     for (label, page) in [
                         ("Biblioteca", Page::Library),
                         ("Configurações", Page::Settings),
+                        ("Mods", Page::Mods),
                         ("Sistema e logs", Page::System),
                         ("Atualizações", Page::Updates),
                     ] {
@@ -1193,7 +1208,7 @@ impl eframe::App for Library {
                                 && matches!(self.page, Page::Activity | Page::Logs))
                             || (page == Page::Library && self.page == Page::Cache);
                         let hit = ui.add_sized(
-                            [if page == Page::Library { 100. } else { 123. }, 38.],
+                            [if page == Page::Mods { 72. } else if page == Page::Library { 100. } else { 123. }, 38.],
                             egui::Button::new(RichText::new(label).size(15.).color(if active {
                                 ACCENT
                             } else {
@@ -1356,6 +1371,8 @@ impl eframe::App for Library {
                     self.system_view(ui);
                 } else if self.page == Page::Updates {
                     self.updates(ui)
+                } else if self.page == Page::Mods {
+                    self.mods_view(ui)
                 } else if self.page == Page::Cache {
                     self.cache(ui)
                 } else if self.page == Page::Settings {

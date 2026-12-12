@@ -176,7 +176,7 @@ impl Editor {
     }
     fn render(&self) -> String {
         if self.tab == 3 {
-            return self.game.trim().to_string();
+            return shell_path(self.game.trim());
         }
         let mut lines: Vec<String> = self.base.split_inclusive('\n').map(str::to_owned).collect();
         for f in &self.fields {
@@ -268,7 +268,7 @@ impl Editor {
         ui.text_edit_singleline(&mut self.game);
         if ui.button("Selecionar pasta").clicked() {
             if let Some(p) = rfd::FileDialog::new().pick_folder() {
-                self.game = p.display().to_string();
+                self.game = shell_path(&p.to_string_lossy());
             }
         }
         if ui.button("Detectar pasta do GTA").clicked() {
@@ -291,6 +291,58 @@ impl Editor {
         }
     }
 }
+// Windows PowerShell 5.1 cannot resolve verbatim drive paths in Join-Path.
+fn shell_path(value: &str) -> String {
+    use std::path::{Component, Prefix};
+    if let Some(Component::Prefix(prefix)) = Path::new(value).components().next() {
+        match prefix.kind() {
+            Prefix::VerbatimDisk(_) => return value[4..].to_owned(),
+            Prefix::VerbatimUNC(..) => return format!(r"\\{}", &value[8..]),
+            _ => {}
+        }
+    }
+    value.to_owned()
+}
+
+pub fn repair_game_path(root: &Path) -> io::Result<()> {
+    let file = root.join("game-dir.txt");
+    if !file.is_file() || file.is_symlink() {
+        return Ok(());
+    }
+    let Ok(raw) = fs::read_to_string(&file) else {
+        return Ok(());
+    };
+    let old = raw.trim();
+    let normal = shell_path(old);
+    if normal != old
+        && Path::new(&normal)
+            .join("game_scarlett_master.exe")
+            .is_file()
+        && fs::canonicalize(old)? == fs::canonicalize(&normal)?
+    {
+        atomic(&file, normal.as_bytes())?;
+    }
+    Ok(())
+}
+
+#[test]
+fn powershell_paths() {
+    assert_eq!(shell_path(r"\\?\F:\GTA 6\game"), r"F:\GTA 6\game");
+    assert_eq!(shell_path(r"\\?\UNC\pc\share\game"), r"\\pc\share\game");
+    assert_eq!(shell_path(r"F:\GTA 6"), r"F:\GTA 6");
+    assert_eq!(shell_path(r"\\?\Volume{abc}\"), r"\\?\Volume{abc}\");
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("GTA 6");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("game_scarlett_master.exe"), []).unwrap();
+    let file = temp.path().join("game-dir.txt");
+    fs::write(&file, dir.canonicalize().unwrap().to_str().unwrap()).unwrap();
+    repair_game_path(temp.path()).unwrap();
+    let saved = fs::read_to_string(file).unwrap();
+    assert!(!saved.starts_with(r"\\?\"));
+    assert!(game_folders(temp.path()).contains(&PathBuf::from(saved)));
+}
+
 pub fn game_folders(root: &Path) -> Vec<PathBuf> {
     let nearby = root.ancestors().take(4).map(Path::to_path_buf);
     let drives = (b'C'..=b'Z').map(|d| PathBuf::from(format!("{}:\\", d as char)));
@@ -301,7 +353,7 @@ pub fn game_folders(root: &Path) -> Vec<PathBuf> {
                 let candidate = p.join(base).join(release);
                 if candidate.join("game_scarlett_master.exe").is_file() {
                     if let Ok(path) = fs::canonicalize(candidate) {
-                        matches.insert(path);
+                        matches.insert(PathBuf::from(shell_path(&path.to_string_lossy())));
                     }
                 }
             }
@@ -652,7 +704,7 @@ impl Settings {
                                     && u.button("Selecionar pasta").clicked()
                                 {
                                     if let Some(path) = rfd::FileDialog::new().pick_folder() {
-                                        f.value = path.display().to_string();
+                                        f.value = shell_path(&path.to_string_lossy());
                                     }
                                 }
                             }

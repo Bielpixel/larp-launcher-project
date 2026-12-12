@@ -143,6 +143,7 @@ impl Library {
         for (label, p, sub) in [
             ("Biblioteca", Page::Library, 0),
             ("Cache de shaders", Page::Cache, 0),
+            ("Mods · Menyoo DX12", Page::Mods, 0),
             ("Configurações · Ajustes rápidos", Page::Settings, 0),
             ("Gráficos", Page::Settings, 1),
             ("Inicialização", Page::Settings, 2),

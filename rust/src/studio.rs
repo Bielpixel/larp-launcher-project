@@ -4,6 +4,7 @@ const UPDATE: &str = "launcher/update-larp.ps1";
 const WARM: &str = "launcher/warm-cache.ps1";
 const APP: &str = "launcher/studio-update.ps1";
 pub fn provision(root: &Path) -> io::Result<()> {
+    settings::repair_game_path(root)?;
     for (file, bytes) in [
         (
             "prepare.ps1",
@@ -58,6 +59,7 @@ pub struct Studio {
     pub port_available: bool,
     pub port_current: bool,
     pub port_error: bool,
+    pub install_error: bool,
     pub compiler_status: String,
     pub compiler_available: bool,
     pub selected: String,
@@ -392,6 +394,8 @@ impl Library {
         {
             self.studio.port = text.clone();
             self.studio.port_error = s.starts_with("ERROR|") || s.starts_with("ERRO|");
+            self.studio.install_error = self.studio.port_error
+                && self.studio.job.as_ref().is_some_and(|j| j.kind == "install");
         }
         self.record(text.clone());
         self.studio.phase = text;
@@ -714,7 +718,7 @@ impl Library {
         let title = if recover {
             "Recuperar instalação"
         } else if self.studio.port_error {
-            "Consulta indisponível"
+            if self.studio.install_error { "Falha na instalação" } else { "Consulta indisponível" }
         } else if fresh {
             "Instalação do port"
         } else if install {
