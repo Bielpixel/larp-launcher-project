@@ -15,12 +15,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PAPER: C = C::from_rgb(250, 244, 237);
-const MUTED: C = C::from_rgb(186, 178, 190);
-const ACCENT: C = C::from_rgb(255, 173, 148);
+const CONTROL_RADIUS: egui::CornerRadius = egui::CornerRadius::same(9);
+const PAPER: C = C::from_rgb(251, 246, 242);
+const MUTED: C = C::from_rgb(213, 202, 220);
+const ACCENT: C = C::from_rgb(255, 174, 149);
 const PANEL: C = C::from_rgb(39, 33, 46);
-const BASE: C = C::from_rgb(20, 17, 24);
-const LOGS: [&str; 3] = ["Sessão", "Preparação", "Diagnóstico"];
+const BASE: C = C::from_rgb(20, 18, 26);
+const LOGS: [&str; 3] = [
+    "Jogo · sessão recente",
+    "Cache · progresso",
+    "Cache · diagnóstico",
+];
 
 fn has_save_slot(dir: &Path, depth: u8) -> bool {
     depth > 0
@@ -112,6 +117,11 @@ fn tail(path: &Path) -> io::Result<String> {
         .join("\n"))
 }
 
+fn transition_offset(seconds: f64) -> f32 {
+    let remaining = 1. - (seconds / 0.175).clamp(0., 1.);
+    (12. * remaining.powi(3)) as f32
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     System,
@@ -144,6 +154,7 @@ struct Library {
     text: String,
     last: Instant,
 
+    transition: Option<((Page, usize), f64)>,
     notice: String,
 }
 impl Library {
@@ -151,6 +162,28 @@ impl Library {
         let mut fonts = egui::FontDefinitions::default();
         if let Some(windows) = std::env::var_os("WINDIR") {
             let folder = PathBuf::from(windows).join("Fonts");
+            if let Ok(bytes) = fs::read(folder.join("segoeui.ttf")) {
+                fonts.font_data.insert(
+                    "Segoe UI".into(),
+                    std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+                );
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Proportional)
+                    .or_default()
+                    .insert(0, "Segoe UI".into());
+            }
+            if let Ok(bytes) = fs::read(folder.join("consola.ttf")) {
+                fonts.font_data.insert(
+                    "Consolas".into(),
+                    std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+                );
+                fonts
+                    .families
+                    .entry(egui::FontFamily::Monospace)
+                    .or_default()
+                    .insert(0, "Consolas".into());
+            }
             if let Ok(bytes) = fs::read(folder.join("segmdl2.ttf")) {
                 fonts.font_data.insert(
                     "library-icons".into(),
@@ -191,10 +224,23 @@ impl Library {
         style.visuals.panel_fill = BASE;
         style.visuals.override_text_color = Some(PAPER);
         style.visuals.widgets.inactive.bg_fill = PANEL;
-        style.visuals.selection.bg_fill = C::from_rgb(105, 62, 76);
+        style.visuals.selection.stroke = egui::Stroke::NONE;
+        style.visuals.widgets.inactive.bg_stroke = egui::Stroke::NONE;
+        style.visuals.widgets.hovered.bg_stroke = egui::Stroke::NONE;
+        style.visuals.selection.bg_fill = C::from_rgb(60, 44, 51);
+        style.visuals.widgets.inactive.weak_bg_fill = PANEL;
+        style.visuals.widgets.hovered.weak_bg_fill = C::from_rgb(60, 44, 51);
         style.spacing.button_padding = Vec2::new(12., 7.);
         style.visuals.widgets.hovered.bg_fill = C::from_rgb(88, 57, 74);
-        style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(8);
+        let widgets = &mut style.visuals.widgets;
+        for state in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+        ] {
+            state.corner_radius = CONTROL_RADIUS;
+        }
         style
             .text_styles
             .insert(egui::TextStyle::Body, FontId::proportional(15.));
@@ -213,12 +259,29 @@ impl Library {
                 .into_rgba8();
         }
         let (w, h) = img.dimensions();
-        for (x, y, p) in img.enumerate_pixels_mut() {
-            let dark = 0.09
-                + 0.49 * (1. - x as f32 / w as f32).powi(2)
-                + 0.40 * (y as f32 / h as f32).powi(2);
-            for (k, c) in [26., 16., 32.].iter().enumerate() {
-                p[k] = (p[k] as f32 * (1. - dark) + c * dark) as u8;
+        // Reproduce Cinema's four-stop cover tint, then its vertical shadow.
+        let stops = [
+            (0.0, [20., 14., 28., 240.]),
+            (0.39, [37., 20., 42., 175.]),
+            (0.78, [33., 18., 31., 24.]),
+            (1.0, [19., 12., 23., 0.]),
+        ];
+        for (x, y, pixel) in img.enumerate_pixels_mut() {
+            let x = x as f32 / (w - 1).max(1) as f32;
+            let (left, right) = if x <= stops[1].0 {
+                (stops[0], stops[1])
+            } else if x <= stops[2].0 {
+                (stops[1], stops[2])
+            } else {
+                (stops[2], stops[3])
+            };
+            let mix = (x - left.0) / (right.0 - left.0);
+            let tint = |i: usize| left.1[i] + (right.1[i] - left.1[i]) * mix;
+            let alpha = tint(3) / 255.;
+            let shadow = 145. / 255. * y as f32 / (h - 1).max(1) as f32;
+            for (i, shade) in [24., 15., 30.].iter().enumerate() {
+                let shaded = pixel[i] as f32 * (1. - alpha) + tint(i) * alpha;
+                pixel[i] = (shaded * (1. - shadow) + shade * shadow).round() as u8;
             }
         }
         let art = cc.egui_ctx.load_texture(
@@ -265,6 +328,7 @@ impl Library {
             text: String::new(),
             last: Instant::now(),
 
+            transition: None,
             notice: String::new(),
         };
         let legacy = std::env::var_os("LOCALAPPDATA")
@@ -422,6 +486,26 @@ impl Library {
             })
             .unwrap_or_default();
     }
+    fn current_view(&self) -> (Page, usize) {
+        (
+            self.page,
+            match self.page {
+                Page::Updates => self.studio.notes_tab,
+                Page::Settings => self.studio.settings.group,
+                _ => 0,
+            },
+        )
+    }
+    fn go_back(&mut self) {
+        let (page, tab) = self.diag.previous.pop().unwrap_or((Page::Library, 0));
+        self.page = page;
+        match page {
+            Page::Updates => self.studio.notes_tab = tab,
+            Page::Settings => self.studio.settings.group = tab,
+            _ => {}
+        }
+        self.diag.last_page = Some((page, tab));
+    }
     fn open(&mut self, route: &str) {
         self.notice.clear();
         match route {
@@ -437,7 +521,18 @@ impl Library {
             }
             "cache" => self.page = Page::Cache,
             "settings" => self.page = Page::Settings,
-            "system" | "updates" => self.page = Page::Updates,
+            "system" | "updates" => {
+                self.studio.notes_tab = if route == "system"
+                    && self.installed()
+                    && !self.studio.port_available
+                    && !self.root.join(".larp-update/journal.json").exists()
+                {
+                    3
+                } else {
+                    0
+                };
+                self.page = Page::Updates;
+            }
             _ => {}
         }
     }
@@ -473,7 +568,7 @@ impl Library {
     fn library(&mut self, ui: &mut egui::Ui) {
         let w = ui.available_width();
         let (hero, _) = ui.allocate_exact_size(
-            Vec2::new(w, (ui.available_height() - 126.).max(270.)),
+            Vec2::new(w, (ui.available_height() - 106.).max(270.)),
             Sense::hover(),
         );
         let p = ui.painter();
@@ -486,8 +581,12 @@ impl Library {
                 Rect::from_center_size(Pos2::new(0.5, 0.5), uv),
             ),
         ));
-        let x = hero.left() + 44.;
-        let y = hero.center().y - 10.;
+        let x = hero.left() + 36.;
+        let y = hero.top()
+            + ((hero.height() - 260.) * 2. / 3.)
+                .min(hero.height() - 247.)
+                .max(5.)
+            + 63.;
         let installed = self.installed();
         let (state, hint) = match self.studio.job.as_ref().map(|j| j.kind) {
             Some("prepare") => (
@@ -564,7 +663,7 @@ impl Library {
             FontId::new(40., self.display.clone()),
             PAPER,
         );
-        let rect = Rect::from_min_size(Pos2::new(x, y + 100.), Vec2::new(174., 42.));
+        let rect = Rect::from_min_size(Pos2::new(x + 1., y + 117.), Vec2::new(175., 44.));
         let hit = ui
             .interact(rect, ui.id().with("primary"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -580,7 +679,15 @@ impl Library {
         p.text(
             rect.center(),
             Align2::CENTER_CENTER,
-            format!("▶   {}", self.primary_title()),
+            format!(
+                "{}   {}",
+                if self.studio.job.as_ref().is_some_and(|j| j.kind == "game") {
+                    "■"
+                } else {
+                    "▶"
+                },
+                self.primary_title()
+            ),
             FontId::proportional(16.),
             BASE,
         );
@@ -588,29 +695,31 @@ impl Library {
             self.open("primary");
         }
         let controls =
-            Rect::from_min_size(rect.right_top() + Vec2::new(15., 3.), Vec2::new(490., 38.));
+            Rect::from_min_size(rect.right_top() + Vec2::new(16., 6.), Vec2::new(490., 38.));
         {
             let mut u = ui.new_child(egui::UiBuilder::new().max_rect(controls));
             u.horizontal(|u| {
-                let mut profile = self.studio.x;
-                egui::ComboBox::from_id_salt("library-profile")
-                    .width(154.)
-                    .selected_text(if profile {
-                        "Xbox Series X"
-                    } else {
-                        "Xbox Series S"
-                    })
-                    .show_ui(u, |u| {
-                        u.selectable_value(&mut profile, false, "Xbox Series S");
-                        u.selectable_value(&mut profile, true, "Xbox Series X");
-                    });
-                if profile != self.studio.x {
-                    match storage::atomic(
-                        &self.root.join("launcher/studio-profile"),
-                        if profile { b"X" } else { b"S" },
-                    ) {
-                        Ok(()) => self.studio.x = profile,
-                        Err(e) => self.notice = e.to_string(),
+                if !self.studio.job.as_ref().is_some_and(|j| j.kind == "game") {
+                    let mut profile = self.studio.x;
+                    egui::ComboBox::from_id_salt("library-profile")
+                        .width(168.)
+                        .selected_text(if profile {
+                            "Xbox Series X"
+                        } else {
+                            "Xbox Series S"
+                        })
+                        .show_ui(u, |u| {
+                            u.selectable_value(&mut profile, false, "Xbox Series S");
+                            u.selectable_value(&mut profile, true, "Xbox Series X");
+                        });
+                    if profile != self.studio.x {
+                        match storage::atomic(
+                            &self.root.join("launcher/studio-profile"),
+                            if profile { b"X" } else { b"S" },
+                        ) {
+                            Ok(()) => self.studio.x = profile,
+                            Err(e) => self.notice = e.to_string(),
+                        }
                     }
                 }
                 if self.studio.job.as_ref().is_some_and(|j| j.kind == "game") {
@@ -623,12 +732,9 @@ impl Library {
                     self.studio.settings.group = 0;
                     self.open("settings");
                 }
-                if u.button("Campanha").clicked() {
-                    self.open("campaign");
-                }
             });
         }
-        ui.add_space(5.);
+        ui.add_space(1.);
         let cache = self.studio.cache_result.map_or_else(
             || {
                 self.studio.checkpoint.map_or_else(
@@ -673,7 +779,10 @@ impl Library {
                 "Preparar cache offline".into()
             }
         };
-        ui.columns(3, |cols| {
+        let shelf = ui.allocate_exact_size(Vec2::new(w, 97.), Sense::hover()).0;
+        ui.painter().rect_filled(shelf, 14, C::from_rgb(82, 65, 86));
+        let mut selected_route = None;
+        {
             for (i, (label, value, route)) in [
                 ("Cache de shaders", cache.as_str(), "cache"),
                 (
@@ -702,16 +811,30 @@ impl Library {
             .into_iter()
             .enumerate()
             {
-                let u = &mut cols[i];
-                let (r, hit) =
-                    u.allocate_exact_size(Vec2::new(u.available_width(), 89.), Sense::click());
+                let u = &mut *ui;
+                let edges = [0., 0.34, 0.69, 1.];
+                let r = Rect::from_min_max(
+                    shelf.min + Vec2::new(edges[i] * w, 0.),
+                    Pos2::new(
+                        shelf.min.x + edges[i + 1] * w - if i < 2 { 1. } else { 0. },
+                        shelf.max.y,
+                    ),
+                );
+                let hit = u
+                    .interact(r, u.id().with(("shelf", i)), Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
                 let over =
                     u.ctx()
                         .animate_bool_with_time(hit.id.with("hover"), hit.hovered(), 0.13);
                 let p = u.painter();
                 p.rect_filled(
                     r,
-                    12,
+                    egui::CornerRadius {
+                        nw: if i == 0 { 14 } else { 0 },
+                        sw: if i == 0 { 14 } else { 0 },
+                        ne: if i == 2 { 14 } else { 0 },
+                        se: if i == 2 { 14 } else { 0 },
+                    },
                     C::from_rgb(
                         PANEL.r() + (15. * over) as u8,
                         PANEL.g() + (10. * over) as u8,
@@ -797,12 +920,13 @@ impl Library {
                     u.ctx().request_repaint_after(Duration::from_millis(100));
                 }
                 if hit.clicked() {
-                    return Some(route);
+                    selected_route = Some(route);
                 }
             }
-            None
-        })
-        .map(|r| self.open(r));
+        }
+        if let Some(route) = selected_route {
+            self.open(route);
+        }
     }
     fn save_action(&mut self, id: &str) {
         if self.studio.job.is_some() {
@@ -951,11 +1075,17 @@ impl Library {
         self.system_tabs(ui);
         ui.add_space(12.);
         ui.horizontal(|u| {
-            for (i, n) in LOGS.iter().enumerate() {
-                if u.selectable_label(self.source == i, *n).clicked() {
-                    self.source = i;
-                    self.read_log();
-                }
+            let before = self.source;
+            egui::ComboBox::from_id_salt("log-source")
+                .width(192.)
+                .selected_text(LOGS[self.source])
+                .show_ui(u, |u| {
+                    for (index, name) in LOGS.iter().enumerate() {
+                        u.selectable_value(&mut self.source, index, *name);
+                    }
+                });
+            if self.source != before {
+                self.read_log();
             }
             u.separator();
             u.checkbox(&mut self.live, "Acompanhar ao vivo");
@@ -987,7 +1117,13 @@ impl Library {
                     .stick_to_bottom(self.live)
                     .show(ui, |ui| {
                         if self.text.is_empty() {
-                            ui.label("Aguardando registros desta origem.");
+                            ui.label(RichText::new("PRÉVIA DOS LOGS").color(ACCENT));
+                            ui.heading("Aguardando os primeiros registros");
+                            ui.label(if self.source == 0 {
+                                "Inicie o jogo para acompanhar as mensagens desta sessão."
+                            } else {
+                                "Inicie a preparação para acompanhar o cache."
+                            });
                         } else {
                             ui.spacing_mut().item_spacing.y = 5.;
                             for line in self.text.lines() {
@@ -1006,19 +1142,21 @@ impl eframe::App for Library {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll();
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowLeft)) {
-            self.page = self.diag.previous.pop().unwrap_or(Page::Library);
-            self.diag.last_page = Some(self.page);
+            self.go_back();
         }
 
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::K)) {
             self.diag.query.clear();
             self.page = Page::Search;
         }
-        if self.diag.last_page != Some(self.page) {
-            if let Some(prev) = self.diag.last_page {
+        let view = self.current_view();
+        if self.diag.last_page != Some(view) {
+            if self.page == Page::Library {
+                self.diag.previous.clear();
+            } else if let Some(prev) = self.diag.last_page {
                 self.diag.previous.push(prev);
             }
-            self.diag.last_page = Some(self.page);
+            self.diag.last_page = Some(view);
         }
 
         if ctx.input(|i| i.viewport().close_requested())
@@ -1030,13 +1168,19 @@ impl eframe::App for Library {
         }
         ctx.request_repaint_after(Duration::from_millis(300));
         egui::TopBottomPanel::top("chrome")
-            .exact_height(56.)
-            .frame(egui::Frame::new().fill(BASE).inner_margin(10))
+            .exact_height(58.)
+            .frame(
+                egui::Frame::new()
+                    .fill(C::from_rgb(28, 24, 34))
+                    .inner_margin(egui::Margin::symmetric(12, 4)),
+            )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.image((self.logo.id(), Vec2::splat(30.)));
+                    ui.add_space(17.);
+                    ui.image((self.logo.id(), Vec2::splat(25.)));
                     ui.label(RichText::new("LARP").strong().size(24.).color(ACCENT));
-                    ui.add_space(12.);
+                    ui.add_space((153. - ui.next_widget_position().x).max(0.));
+                    ui.spacing_mut().item_spacing.x = 4.;
                     for (label, page) in [
                         ("Biblioteca", Page::Library),
                         ("Configurações", Page::Settings),
@@ -1044,18 +1188,30 @@ impl eframe::App for Library {
                         ("Atualizações", Page::Updates),
                     ] {
                         let active = self.page == page
+                            || (page == Page::Settings && self.page == Page::Campaign)
                             || (page == Page::System
                                 && matches!(self.page, Page::Activity | Page::Logs))
-                            || (page == Page::Library
-                                && matches!(self.page, Page::Cache | Page::Campaign));
-                        let hit = ui.selectable_label(
-                            active,
-                            RichText::new(label).size(15.).color(if active {
+                            || (page == Page::Library && self.page == Page::Cache);
+                        let hit = ui.add_sized(
+                            [if page == Page::Library { 100. } else { 123. }, 38.],
+                            egui::Button::new(RichText::new(label).size(15.).color(if active {
                                 ACCENT
                             } else {
                                 PAPER
-                            }),
+                            }))
+                            .selected(active)
+                            .corner_radius(CONTROL_RADIUS)
+                            .frame(active),
                         );
+                        if page == Page::Updates
+                            && (self.studio.port_available || self.studio.update_available)
+                        {
+                            ui.painter().circle_filled(
+                                hit.rect.right_center() - Vec2::new(10., 0.),
+                                3.,
+                                ACCENT,
+                            );
+                        }
                         if active {
                             let y = hit.rect.bottom();
                             ui.painter().line_segment(
@@ -1067,6 +1223,9 @@ impl eframe::App for Library {
                             );
                         }
                         if hit.clicked() {
+                            if page == Page::Updates {
+                                self.studio.notes_tab = 0;
+                            }
                             self.page = page;
                             if page == Page::Logs {
                                 self.source = 0;
@@ -1095,6 +1254,7 @@ impl eframe::App for Library {
                             .clicked()
                         {
                             self.page = Page::Updates;
+                            self.studio.notes_tab = 0;
                         }
                         if ui.button("Buscar    Ctrl K").clicked() {
                             self.page = Page::Search;
@@ -1108,13 +1268,47 @@ impl eframe::App for Library {
                 });
             });
         egui::TopBottomPanel::bottom("status")
-            .frame(egui::Frame::new().fill(PANEL).inner_margin(8))
+            .exact_height(44.)
+            .frame(
+                egui::Frame::new()
+                    .fill(C::from_rgb(28, 24, 34))
+                    .inner_margin(egui::Margin::symmetric(20, 4)),
+            )
             .show(ctx, |ui| {
-                ui.horizontal(|u| {
-                    if u.button("Atividade  ↗").clicked() {
+                ui.horizontal_centered(|u| {
+                    let right = Rect::from_center_size(
+                        u.available_rect_before_wrap().right_center() - Vec2::new(57.5, 0.),
+                        Vec2::new(115., 34.),
+                    );
+                    let mut actions = u.new_child(egui::UiBuilder::new().max_rect(right));
+                    if actions
+                        .put(right, egui::Button::new("Atividade   ↗"))
+                        .clicked()
+                    {
                         self.page = Page::Activity;
                     }
+                    u.set_max_width((right.left() - u.cursor().left() - 12.).max(0.));
                     if let Some(j) = &self.studio.job {
+                        if j.kind == "game" {
+                            if let Some(elapsed) =
+                                self.studio.game_start.and_then(|t| t.elapsed().ok())
+                            {
+                                let seconds = elapsed.as_secs();
+                                u.painter().text(
+                                    right.left_center() - Vec2::new(8., 0.),
+                                    Align2::RIGHT_CENTER,
+                                    format!(
+                                        "Em execução   ·   {:02}:{:02}:{:02}",
+                                        seconds / 3600,
+                                        seconds / 60 % 60,
+                                        seconds % 60
+                                    ),
+                                    FontId::proportional(12.),
+                                    C::from_rgb(144, 220, 193),
+                                );
+                                u.set_max_width((u.max_rect().width() - 175.).max(0.));
+                            }
+                        }
                         u.spinner();
                         u.label(&self.studio.phase);
                         if matches!(j.kind, "game" | "prepare") && u.button("Parar").clicked() {
@@ -1135,6 +1329,25 @@ impl eframe::App for Library {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BASE).inner_margin(12))
             .show(ctx, |ui| {
+                let view = self.current_view();
+                let now = ctx.input(|i| i.time);
+                let (previous, started) = self.transition.get_or_insert((view, now - 1.));
+                if *previous != view {
+                    *previous = view;
+                    *started = now;
+                }
+                let offset = transition_offset(now - *started);
+                let bounds = ui.available_rect_before_wrap();
+                let mut content = ui.new_child(
+                    egui::UiBuilder::new()
+                        .id_salt("cinema-content")
+                        .max_rect(bounds.translate(Vec2::new(offset, 0.))),
+                );
+                content.set_clip_rect(bounds);
+                let ui = &mut content;
+                if offset > 0. {
+                    ctx.request_repaint();
+                }
                 let banner_origin = ui.available_rect_before_wrap().right_top();
                 let original_page = self.page;
                 if self.page == Page::Search {
@@ -1148,32 +1361,37 @@ impl eframe::App for Library {
                 } else if self.page == Page::Settings {
                     self.section_head(ui, "Configurações", "PREFERÊNCIAS   /   RUNTIME");
                     ui.horizontal(|u| {
+                        self.studio.settings.tabs(u);
                         if u.button("Saves").clicked() {
                             self.page = Page::Campaign;
                         }
-                        if u.checkbox(&mut self.studio.intro, "Mostrar introdução")
-                            .changed()
-                        {
-                            if let Err(e) = storage::atomic(
-                                &self.root.join("launcher/studio-intro"),
-                                if self.studio.intro { b"1" } else { b"0" },
-                            ) {
-                                self.notice = e.to_string();
-                            }
-                        }
-                        u.label("Perfil de execução");
-                        for (label, x) in [("Xbox Series S", false), ("Xbox Series X", true)] {
-                            if u.selectable_label(self.studio.x == x, label).clicked() {
-                                match storage::atomic(
-                                    &self.root.join("launcher/studio-profile"),
-                                    if x { b"X" } else { b"S" },
+                    });
+                    if self.studio.settings.group == 2 {
+                        ui.horizontal(|u| {
+                            if u.checkbox(&mut self.studio.intro, "Mostrar introdução")
+                                .changed()
+                            {
+                                if let Err(e) = storage::atomic(
+                                    &self.root.join("launcher/studio-intro"),
+                                    if self.studio.intro { b"1" } else { b"0" },
                                 ) {
-                                    Ok(_) => self.studio.x = x,
-                                    Err(e) => self.notice = e.to_string(),
+                                    self.notice = e.to_string();
                                 }
                             }
-                        }
-                    });
+                            u.label("Perfil de execução");
+                            for (label, x) in [("Xbox Series S", false), ("Xbox Series X", true)] {
+                                if u.selectable_label(self.studio.x == x, label).clicked() {
+                                    match storage::atomic(
+                                        &self.root.join("launcher/studio-profile"),
+                                        if x { b"X" } else { b"S" },
+                                    ) {
+                                        Ok(_) => self.studio.x = x,
+                                        Err(e) => self.notice = e.to_string(),
+                                    }
+                                }
+                            }
+                        });
+                    }
                     let lacked_path = self.studio.first_setup && !self.location_ok();
                     self.studio.settings.ui(
                         ui,
@@ -1196,10 +1414,9 @@ impl eframe::App for Library {
                         banner_origin + Vec2::new(-119., 27.),
                         Vec2::new(102., 33.),
                     );
-                    let hit = ui.put(rect, egui::Button::new("Voltar").fill(PANEL));
+                    let hit = ui.put(rect, egui::Button::new("←   Voltar").fill(PANEL));
                     if hit.clicked() {
-                        self.page = self.diag.previous.pop().unwrap_or(Page::Library);
-                        self.diag.last_page = Some(self.page);
+                        self.go_back();
                     }
                 }
             });
@@ -1267,6 +1484,13 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cinema_transition_settles_in_175_ms() {
+        assert_eq!(transition_offset(0.), 12.);
+        assert_eq!(transition_offset(0.0875), 1.5);
+        assert_eq!(transition_offset(0.175), 0.);
+        assert_eq!(transition_offset(1.), 0.);
+    }
     #[test]
     fn upgrade_and_portable_open_same_runtime() {
         let root = tempfile::tempdir().unwrap();

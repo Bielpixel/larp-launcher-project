@@ -56,6 +56,10 @@ pub struct Studio {
     pub package: String,
     pub follow_check: bool,
     pub port_available: bool,
+    pub port_current: bool,
+    pub port_error: bool,
+    pub compiler_status: String,
+    pub compiler_available: bool,
     pub selected: String,
     pub gpu: String,
     pub driver: String,
@@ -333,6 +337,8 @@ impl Library {
         }
         if let Some(x) = s.strip_prefix("STATE|") {
             self.studio.port_available = x.starts_with("available|");
+            self.studio.port_current = x.starts_with("current|");
+            self.studio.port_error = false;
             return;
         }
         if let Some(x) = s.strip_prefix("PACKAGE|") {
@@ -350,6 +356,19 @@ impl Library {
                 self.studio.stable = x.split('|').next().unwrap_or("").into();
             }
             return;
+        }
+        if self
+            .studio
+            .job
+            .as_ref()
+            .is_some_and(|j| matches!(j.kind, "probe" | "prepare"))
+        {
+            if let Some((tag, message)) = s.split_once('|') {
+                if matches!(tag, "AVAILABLE" | "OK" | "ERRO" | "ERROR") {
+                    self.studio.compiler_available = tag == "AVAILABLE";
+                    self.studio.compiler_status = message.into();
+                }
+            }
         }
         let text = s
             .strip_prefix("OK|")
@@ -372,6 +391,7 @@ impl Library {
             .is_some_and(|j| matches!(j.kind, "check" | "install" | "recover"))
         {
             self.studio.port = text.clone();
+            self.studio.port_error = s.starts_with("ERROR|") || s.starts_with("ERRO|");
         }
         self.record(text.clone());
         self.studio.phase = text;
@@ -498,8 +518,8 @@ impl Library {
             self.app_job(false)
         }
     }
-    pub fn section_head(&self, ui: &mut egui::Ui, title: &str, sub: &str) {
-        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 102.), Sense::hover());
+    pub fn section_head(&self, ui: &mut egui::Ui, title: &str, _sub: &str) {
+        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 96.), Sense::hover());
         let p = ui.painter();
         p.add(
             egui::epaint::RectShape::filled(r, 14, C::WHITE).with_texture(
@@ -509,23 +529,32 @@ impl Library {
         );
         p.rect_filled(r, 14, C::from_black_alpha(115));
         p.text(
-            r.left_top() + Vec2::new(22., 14.),
+            r.left_top() + Vec2::new(36., 10.),
             Align2::LEFT_TOP,
-            sub,
+            "LARP   /   CINEMA",
             FontId::proportional(13.),
             ACCENT,
         );
         p.text(
-            r.left_bottom() + Vec2::new(22., -13.),
+            r.left_bottom() + Vec2::new(36., -13.),
             Align2::LEFT_BOTTOM,
             title,
-            FontId::new(35., self.display.clone()),
+            FontId::proportional(36.),
             PAPER,
         );
         ui.add_space(10.);
     }
     pub fn updates(&mut self, ui: &mut egui::Ui) {
-        self.section_head(ui, "Atualizações", "DISTRIBUIÇÃO   /   GITHUB");
+        self.section_head(
+            ui,
+            match self.studio.notes_tab {
+                1 => "Versões do projeto",
+                2 => "O que mudou no launcher",
+                3 => "Histórico de atualizações",
+                _ => "Atualizações",
+            },
+            "LARP   /   CINEMA",
+        );
         ui.horizontal(|u| {
             for (idx, label) in [
                 (0, "Verificar atualização"),
@@ -649,237 +678,361 @@ impl Library {
             return;
         }
         let idle = self.studio.job.is_none();
-        ui.columns(2, |cols| {
-            egui::Frame::new()
-                .fill(PANEL)
-                .corner_radius(14)
-                .inner_margin(20)
-                .show(&mut cols[0], |u| {
-                    u.set_min_width(u.available_width() - 1.);
-                    u.heading("Port LarpCity");
-                    u.label(if self.build.is_empty() {
-                        "Primeira instalação"
-                    } else {
-                        &self.build
-                    });
-                    if !self.studio.gpu.is_empty() {
-                        u.label(&self.studio.gpu);
-                    }
-                    u.add_space(12.);
-                    egui::ComboBox::from_id_salt("releases")
-                        .selected_text(if self.studio.selected.is_empty() {
-                            "Estável recomendada"
+        let area = cinema_body(ui);
+        let top = Rect::from_min_size(area.min, Vec2::new(area.width(), 188.));
+        let lower = Rect::from_min_max(top.left_bottom() + Vec2::new(0., 10.), area.max);
+        let gap = 6.;
+        let package = Rect::from_min_max(lower.min, Pos2::new(lower.center().x - gap, lower.max.y));
+        let project = Rect::from_min_max(Pos2::new(lower.center().x + gap, lower.min.y), lower.max);
+        let recover = self.root.join(".larp-update/journal.json").is_file();
+        let fresh = !self.installed();
+        let different = !self.studio.selected.is_empty() && self.studio.selected != self.build;
+        let install = fresh || self.studio.port_available || different;
+        let mut u = cinema_card(ui, top, "release");
+        u.horizontal(|u| {
+            cinema_kicker(u, "LARP CITY   /   CANAL OFICIAL");
+            u.with_layout(egui::Layout::right_to_left(egui::Align::Center), |u| {
+                if u.checkbox(
+                    &mut self.studio.check_on_start,
+                    "Verificar ao abrir o launcher",
+                )
+                .changed()
+                {
+                    if let Err(e) = atomic(
+                        &self.root.join("launcher/studio-auto-check"),
+                        if self.studio.check_on_start {
+                            b"1"
                         } else {
-                            &self.studio.selected
-                        })
-                        .show_ui(u, |u| {
-                            u.selectable_value(
-                                &mut self.studio.selected,
-                                String::new(),
-                                "Estável recomendada",
-                            );
-                            for tag in &self.studio.versions {
-                                u.selectable_value(&mut self.studio.selected, tag.clone(), tag);
-                            }
-                        });
-                    let recover = self.root.join(".larp-update/journal.json").exists();
-                    u.add_space(12.);
-                    if u.add_enabled(
-                        idle,
-                        egui::Button::new(
-                            RichText::new(if recover {
-                                "Recuperar instalação"
-                            } else if self.installed() {
-                                "Aplicar atualização"
-                            } else {
-                                "Instalar pacote FULL"
-                            })
-                            .color(BASE)
-                            .strong(),
-                        )
-                        .fill(ACCENT),
-                    )
-                    .clicked()
-                    {
-                        self.port_job(if recover { "Recover" } else { "Install" })
+                            b"0"
+                        },
+                    ) {
+                        self.notice = e.to_string();
                     }
-                    if u.add_enabled(idle, egui::Button::new("Consultar versões"))
-                        .clicked()
-                    {
-                        self.studio.versions.clear();
-                        self.port_job("Check")
-                    }
-                    u.add_space(8.);
-                    u.label(&self.studio.port);
-                    u.label(&self.studio.package);
-                });
-            egui::Frame::new()
-                .fill(PANEL)
-                .corner_radius(14)
-                .inner_margin(20)
-                .show(&mut cols[1], |u| {
-                    u.set_min_width(u.available_width() - 1.);
-                    u.label(RichText::new("REPOSITÓRIO DO LAUNCHER").color(ACCENT));
-                    u.heading("Larp Launcher Project");
-                    u.hyperlink_to(
-                        "Abrir GitHub  ↗",
-                        "https://github.com/Bielpixel/larp-launcher-project",
+                }
+            });
+        });
+        let title = if recover {
+            "Recuperar instalação"
+        } else if self.studio.port_error {
+            "Consulta indisponível"
+        } else if fresh {
+            "Instalação do port"
+        } else if install {
+            "Atualização disponível"
+        } else if self.studio.port_current {
+            "Você está em dia"
+        } else {
+            "Verificar versão"
+        };
+        u.label(RichText::new(title).size(26.).strong());
+        u.label(if self.studio.port.is_empty() {
+            "Consulte o repositório para encontrar o pacote compatível com sua placa de vídeo."
+        } else {
+            &self.studio.port
+        });
+        u.horizontal(|u| {
+            let (label, mode) = if recover {
+                ("Recuperar instalação", "Recover")
+            } else if install {
+                (
+                    if fresh {
+                        "Instalar pacote FULL"
+                    } else {
+                        "Aplicar atualização"
+                    },
+                    "Install",
+                )
+            } else {
+                ("Verificar agora", "Check")
+            };
+            if cinema_primary(u, idle, label) {
+                self.port_job(mode);
+            }
+            if u.button("Notas da versão").clicked() {
+                self.studio.note_tag = if self.studio.selected.is_empty() {
+                    self.studio.stable.clone()
+                } else {
+                    self.studio.selected.clone()
+                };
+                self.studio.notes_tab = 1;
+            }
+        });
+        let mut u = cinema_card(ui, package, "package");
+        cinema_kicker(&mut u, "RUNTIME");
+        u.heading("Pacote do port");
+        u.label(if self.studio.package.is_empty() {
+            "Os detalhes do pacote aparecem após a consulta."
+        } else {
+            &self.studio.package
+        });
+        let mut actions = card_bottom(&mut u, package, 44.);
+        actions.horizontal(|u| {
+            egui::ComboBox::from_id_salt("releases")
+                .width(170.)
+                .selected_text(if self.studio.selected.is_empty() {
+                    "Estável recomendada"
+                } else {
+                    &self.studio.selected
+                })
+                .show_ui(u, |u| {
+                    u.selectable_value(
+                        &mut self.studio.selected,
+                        String::new(),
+                        "Estável recomendada",
                     );
-                    if u.button("O que mudou").clicked() {
-                        self.studio.notes_tab = 2;
-                    }
-                    u.label(format!("Rust   ·   {}", env!("CARGO_PKG_VERSION")));
-                    u.add_space(12.);
-                    if u.add_enabled(idle, egui::Button::new("Verificar launcher"))
-                        .clicked()
-                    {
-                        self.studio.update_available = false;
-                        self.app_job(false)
-                    }
-                    if self.studio.update_available
-                        && !self.studio.staged
-                        && u.add_enabled(idle, egui::Button::new("Baixar atualização"))
-                            .clicked()
-                    {
-                        self.app_job(true)
-                    }
-                    if self.studio.staged
-                        && u.add_enabled(idle, egui::Button::new("Reiniciar e aplicar"))
-                            .clicked()
-                    {
-                        let exe = std::env::current_exe().unwrap();
-                        let result = jobs::powershell(&self.root, &self.root.join(APP))
-                            .args(["-Mode", "Apply", "-Exe"])
-                            .arg(exe)
-                            .args(["-ParentId", &std::process::id().to_string()])
-                            .spawn();
-                        match result {
-                            Ok(_) => {
-                                self.studio.quit = true;
-                                u.ctx().send_viewport_cmd(egui::ViewportCommand::Close)
-                            }
-                            Err(e) => self.notice = e.to_string(),
-                        }
-                    }
-                    u.add_space(8.);
-                    u.label(&self.studio.app);
-                    if u.checkbox(&mut self.studio.check_on_start, "Verificar ao abrir")
-                        .changed()
-                    {
-                        if let Err(e) = atomic(
-                            &self.root.join("launcher/studio-auto-check"),
-                            if self.studio.check_on_start {
-                                b"1"
-                            } else {
-                                b"0"
-                            },
-                        ) {
-                            self.notice = e.to_string();
-                        }
+                    for tag in &self.studio.versions {
+                        u.selectable_value(&mut self.studio.selected, tag.clone(), tag);
                     }
                 });
+            if u.add_enabled(idle, egui::Button::new("Consultar versões"))
+                .clicked()
+            {
+                self.port_job("Check");
+            }
+        });
+        let mut u = cinema_card(ui, project, "project");
+        cinema_kicker(&mut u, "REPOSITÓRIO DO LAUNCHER");
+        u.heading("Larp Launcher Project");
+        u.label(format!(
+            "Versão instalada   ·   {}",
+            env!("CARGO_PKG_VERSION")
+        ));
+        u.label(&self.studio.app);
+        let mut actions = card_bottom(&mut u, project, 44.);
+        actions.horizontal(|u| {
+            if cinema_primary(u, true, "Abrir GitHub  ↗") {
+                u.ctx().open_url(egui::OpenUrl::new_tab(
+                    "https://github.com/Bielpixel/larp-launcher-project",
+                ));
+            }
+            if u.button("O que mudou").clicked() {
+                self.studio.notes_tab = 2;
+            }
+            let label = if self.studio.staged {
+                "Reiniciar e aplicar"
+            } else if self.studio.update_available {
+                "Baixar atualização"
+            } else {
+                "Verificar launcher"
+            };
+            if u.add_enabled(idle, egui::Button::new(label)).clicked() {
+                if self.studio.staged {
+                    let exe = std::env::current_exe().unwrap();
+                    let result = jobs::powershell(&self.root, &self.root.join(APP))
+                        .args(["-Mode", "Apply", "-Exe"])
+                        .arg(exe)
+                        .args(["-ParentId", &std::process::id().to_string()])
+                        .spawn();
+                    match result {
+                        Ok(_) => {
+                            self.studio.quit = true;
+                            u.ctx().send_viewport_cmd(egui::ViewportCommand::Close)
+                        }
+                        Err(e) => self.notice = e.to_string(),
+                    }
+                } else {
+                    self.app_job(self.studio.update_available);
+                }
+            }
         });
     }
     pub fn cache(&mut self, ui: &mut egui::Ui) {
         self.section_head(ui, "Cache de shaders", "LARP   /   CINEMA");
-        if ui.button("Caminhos").clicked() {
-            self.page = Page::Settings;
-            self.studio.settings.load(&self.root, 3);
-        }
+        let area = cinema_body(ui);
+        let bottom = Rect::from_min_max(Pos2::new(area.left(), area.bottom() - 66.), area.max);
+        let top = Rect::from_min_max(area.min, Pos2::new(area.right(), bottom.top() - 10.));
+        let split = top.left() + top.width() * 0.65;
+        let left = Rect::from_min_max(top.min, Pos2::new(split - 10., top.bottom()));
+        let right = Rect::from_min_max(Pos2::new(split, top.top()), top.max);
         let busy = self.studio.job.is_some();
         let preparing = self
             .studio
             .job
             .as_ref()
             .is_some_and(|j| j.kind == "prepare");
-        if !preparing && self.studio.cache_result.is_none() {
-            if let Some(n) = self.studio.checkpoint {
-                ui.label(format!(
-                    "{n} entradas no último índice salvo. A preparação pode ser retomada."
-                ));
-            }
-        }
-        if preparing || self.studio.cache_result.is_some() {
-            egui::Frame::new()
-                .fill(C::from_rgb(51, 35, 48))
-                .corner_radius(16)
-                .inner_margin(22)
-                .show(ui, |u| {
-                    u.set_min_width(u.available_width() - 1.);
+        let mut u = cinema_card(ui, left, "summary");
+        cinema_kicker(&mut u, "CACHE DE SHADERS");
+        u.add_space(10.);
+        u.label(RichText::new("Preparação offline").size(30.).strong());
+        u.add_space(13.);
+        if preparing {
+            if let Some(left) = self.studio.pending.filter(|_| self.studio.total > 0) {
+                let total = self.studio.total;
+                let done = total.saturating_sub(left);
+                u.add(
+                    egui::ProgressBar::new(done as f32 / total as f32)
+                        .desired_height(8.)
+                        .fill(ACCENT),
+                );
+                u.label(
+                    RichText::new(format!(
+                        "{done} de {total} pipelines   ·   {:.1}%",
+                        100. * done as f64 / total as f64
+                    ))
+                    .strong(),
+                );
+                let (t, initial) = *self.diag.eta.get_or_insert((Instant::now(), left));
+                let made = initial.saturating_sub(left);
+                if made > 0 && t.elapsed().as_secs() > 1 {
+                    let secs = (left as f64 * t.elapsed().as_secs_f64() / made as f64) as u64;
                     u.label(
-                        RichText::new(if preparing {
-                            "EM PREPARAÇÃO"
-                        } else {
-                            "ÚLTIMA PREPARAÇÃO"
-                        })
+                        RichText::new(format!(
+                            "Tempo restante estimado   ·   {} min {:02} s",
+                            secs / 60,
+                            secs % 60
+                        ))
                         .color(ACCENT),
                     );
-                    if preparing {
-                        let total = self.studio.total;
-                        if let Some(left) = self.studio.pending.filter(|_| total > 0) {
-                            let done = total.saturating_sub(left);
-                            u.heading(format!("{done} de {total} pipelines"));
-                            let (t, initial) = *self.diag.eta.get_or_insert((Instant::now(), left));
-                            let made = initial.saturating_sub(left);
-                            if made > 0 && t.elapsed().as_secs() > 1 {
-                                let secs =
-                                    (left as f64 * t.elapsed().as_secs_f64() / made as f64) as u64;
-                                u.label(format!(
-                                    "Tempo restante estimado · {} min {:02} s",
-                                    secs / 60,
-                                    secs % 60
-                                ));
-                            } else {
-                                u.label("Calculando tempo restante…");
-                            }
-                            u.add(
-                                egui::ProgressBar::new(done as f32 / total as f32)
-                                    .fill(ACCENT)
-                                    .show_percentage(),
-                            );
-                        } else {
-                            u.horizontal(|u| {
-                                u.spinner();
-                                u.label("Aguardando a contagem do compilador");
-                            });
-                        }
-                    } else if let Some([total, new, reused, missing, failed]) =
-                        self.studio.cache_result
-                    {
-                        u.label(
-                            RichText::new(format!("{total} pipelines processados"))
-                                .font(FontId::new(28., self.display.clone())),
-                        );
-                        u.add_space(8.);
-                        u.columns(4, |cols| {
-                            for (col, (n, label)) in cols.iter_mut().zip([
-                                (reused, "Reaproveitados"),
-                                (new, "Novos"),
-                                (missing, "Sem shader"),
-                                (failed, "Sem resultado"),
-                            ]) {
-                                col.label(RichText::new(n.to_string()).color(ACCENT).size(21.));
-                                col.label(label);
+                } else {
+                    u.label("Calculando tempo restante…");
+                }
+            } else {
+                u.horizontal(|u| {
+                    u.spinner();
+                    u.label("Aguardando a contagem do compilador…");
+                });
+            }
+        } else if let Some([total, new, reused, missing, failed]) = self.studio.cache_result {
+            u.label(format!("{total} pipelines processados"));
+            u.label(format!("{new} novos   ·   {reused} reaproveitados   ·   {missing} sem shader   ·   {failed} sem resultado"));
+        } else if let Some(n) = self.studio.checkpoint {
+            u.label(format!(
+                "{n} entradas no último índice salvo. A preparação pode ser retomada."
+            ));
+        } else {
+            u.label("Nenhuma preparação registrada.");
+        }
+        let mut u = cinema_card(ui, right, "verification");
+        u.heading("Verificação da instalação");
+        let installed = self.installed();
+        let located = self.location_ok();
+        let root = self.root.to_string_lossy().into_owned();
+        u.add_space(10.);
+        u.label(if !installed {
+            "Instale o port para obter o compilador compatível."
+        } else if !located {
+            "Selecione a pasta do jogo em Caminhos."
+        } else if !self.studio.compiler_status.is_empty() {
+            &self.studio.compiler_status
+        } else {
+            "Verifique a instalação e o preparador compatível com este runtime."
+        });
+        u.add_space(20.);
+        let available = self.studio.compiler_available;
+        if u.add_enabled(
+            !busy && installed,
+            egui::Button::new(if available {
+                "Instalar compilador"
+            } else {
+                "Verificar instalação"
+            }),
+        )
+        .clicked()
+        {
+            self.run(
+                "probe",
+                WARM,
+                &[
+                    "-LarpRoot",
+                    &root,
+                    if available {
+                        "-InstallCompiler"
+                    } else {
+                        "-Inspect"
+                    },
+                ],
+            );
+        }
+        let mut controls = cinema_card(ui, bottom, "cache-controls");
+        controls.horizontal_centered(|u| {
+            let action = if preparing {
+                "Parar preparação"
+            } else if !installed {
+                "Ir para instalação"
+            } else if !located {
+                "Selecionar pasta do jogo"
+            } else {
+                "Preparar cache"
+            };
+            if cinema_primary(u, preparing || !busy, action) {
+                if preparing {
+                    self.cancel()
+                } else if !installed {
+                    self.page = Page::Updates;
+                    self.studio.notes_tab = 0;
+                } else if located {
+                    self.start_preparation()
+                } else {
+                    self.studio.settings.load(&self.root, 3);
+                    self.page = Page::Settings;
+                }
+            }
+            if u.button("Caminhos").clicked() {
+                self.page = Page::Settings;
+                self.studio.settings.load(&self.root, 3);
+            }
+            u.with_layout(egui::Layout::right_to_left(egui::Align::Center), |u| {
+                u.add_enabled_ui(!busy, |u| {
+                    egui::ComboBox::from_id_salt("workers")
+                        .width(145.)
+                        .selected_text(worker_name(self.studio.workers))
+                        .show_ui(u, |u| {
+                            for n in [0, 2, 4, 6, 8] {
+                                u.selectable_value(&mut self.studio.workers, n, worker_name(n));
                             }
                         });
-                    }
                 });
-            ui.add_space(10.);
-        }
-        egui::Frame::new().fill(PANEL).corner_radius(16).inner_margin(22).show(ui,|u|{
- u.set_min_width(u.available_width()-1.);u.heading(if preparing{"Preparação em andamento"}else{"Compilador offline"});u.add_space(8.);
- u.label(if !self.installed(){"Instale o port para obter o compilador compatível."}else if !self.location_ok(){"Selecione primeiro a pasta que contém o jogo."}else{"Na primeira preparação, o jogo poderá abrir brevemente para registrar o catálogo."});
- u.add_space(12.);u.horizontal(|u|{u.label("Threads");for n in [0,2,4,6,8]{u.add_enabled_ui(!busy,|u|{u.selectable_value(&mut self.studio.workers,n,if n==0{"Auto".into()}else{n.to_string()});});}});
- let root=self.root.to_string_lossy().into_owned();u.add_space(12.);
- if preparing{if u.button("Parar preparação").clicked(){self.cancel()}}
- else if !self.installed(){if u.button("Ir para instalação").clicked(){self.page=Page::Updates}}
- else if !self.location_ok(){if u.button("Selecionar pasta do jogo").clicked(){self.page=Page::Settings;self.studio.settings.load(&self.root,3)}}
- else{u.horizontal(|u|{
- if u.add_enabled(!busy,egui::Button::new("Preparar shaders")).clicked(){self.start_preparation()}
- for(label,arg)in [("Verificar compilador","-Inspect"),("Instalar compilador","-InstallCompiler")]{if u.add_enabled(!busy,egui::Button::new(label)).clicked(){self.run("probe",WARM,&["-LarpRoot",&root,arg])}}
- });}
- });
+                u.label("Threads de compilação");
+            });
+        });
     }
+}
+
+fn worker_name(n: i32) -> String {
+    if n == 0 {
+        "Automático".into()
+    } else {
+        n.to_string()
+    }
+}
+fn cinema_body(ui: &egui::Ui) -> Rect {
+    ui.available_rect_before_wrap().shrink2(Vec2::new(18., 5.))
+}
+fn cinema_card(parent: &mut egui::Ui, rect: Rect, id: &str) -> egui::Ui {
+    parent.painter().rect(
+        rect,
+        12,
+        PANEL,
+        egui::Stroke::new(1.0_f32, C::from_rgb(73, 58, 78)),
+        egui::StrokeKind::Inside,
+    );
+    parent.new_child(
+        egui::UiBuilder::new()
+            .id_salt(id)
+            .max_rect(rect.shrink2(Vec2::new(22., if rect.height() < 80. { 8. } else { 18. }))),
+    )
+}
+fn card_bottom(parent: &mut egui::Ui, rect: Rect, height: f32) -> egui::Ui {
+    parent.new_child(
+        egui::UiBuilder::new()
+            .id_salt("actions")
+            .max_rect(Rect::from_min_max(
+                Pos2::new(rect.left() + 22., rect.bottom() - height - 12.),
+                rect.max - Vec2::new(22., 12.),
+            )),
+    )
+}
+fn cinema_kicker(ui: &mut egui::Ui, title: &str) {
+    ui.label(RichText::new(title).color(ACCENT).size(13.).strong());
+}
+fn cinema_primary(ui: &mut egui::Ui, enabled: bool, label: &str) -> bool {
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(RichText::new(label).color(BASE).strong())
+            .fill(ACCENT)
+            .min_size(Vec2::new(145., 38.)),
+    )
+    .clicked()
 }
 
 impl Studio {

@@ -510,17 +510,17 @@ impl Settings {
         }
         Ok(())
     }
+    pub fn tabs(&mut self, u: &mut egui::Ui) {
+        for (i, g) in GROUPS.iter().enumerate() {
+            if u.selectable_value(&mut self.group, i, *g).clicked() {
+                self.filter.clear();
+            }
+        }
+    }
     pub fn ui(&mut self, ui: &mut egui::Ui, root: &Path, notice: &mut String, enabled: bool) {
         for i in 0..4 {
             self.ensure(root, i);
         }
-        ui.horizontal(|u| {
-            for (i, g) in GROUPS.iter().enumerate() {
-                if u.selectable_value(&mut self.group, i, *g).clicked() {
-                    self.filter.clear();
-                }
-            }
-        });
         if self.group == 0 {
             ui.columns(2, |cols| {
                 egui::Frame::new()

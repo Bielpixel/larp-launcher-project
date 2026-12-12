@@ -1,8 +1,17 @@
 # Histórico do Larp Launcher Project
 
-A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.8.1**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
+A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.8.3**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
+
+## 1.8.3 — Interface Cinema em Rust
+
+- A Biblioteca recupera o degradê da capa, a faixa de atalhos e o tempo de jogo no rodapé.
+- As abas, listas e opções mantêm cantos arredondados durante a seleção. Voltar recupera a subaba anterior.
+- Atualizações reúne a consulta do port, os detalhes do pacote e os controles do launcher.
+- Cache de shaders mostra o progresso, a estimativa de tempo e a verificação do preparador lado a lado. Os controles de preparação e de threads ficam na barra inferior.
+- A prévia dos logs usa Consolas e permite escolher a origem dos registros.
+- Corrigida a verificação do compilador quando o Windows PowerShell herda caminhos de módulos incompatíveis.
 
 ## 1.8.2 — Launcher em Rust
 

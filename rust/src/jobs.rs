@@ -12,6 +12,9 @@ pub fn powershell(root: &Path, script: &Path) -> Command {
         Path::new(&std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()))
             .join("System32/WindowsPowerShell/v1.0/powershell.exe"),
     );
+    // Windows PowerShell must discover its own built-in modules even when the
+    // launcher was started by PowerShell 7 with a different PSModulePath.
+    cmd.env_remove("PSModulePath");
     cmd.current_dir(root)
         .creation_flags(0x08000000)
         .args([

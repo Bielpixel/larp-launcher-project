@@ -1055,7 +1055,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "larp-biblioteca"
-version = "1.8.2"
+version = "1.8.3"
 dependencies = [
  "base64",
  "chrono",
