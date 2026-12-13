@@ -102,9 +102,14 @@ mod tests {
         fs::write(save.join("progress"), b"mine").unwrap();
         switch(root, "island").unwrap();
         assert_eq!(
-            crate::mission(&save).map(|(_, name)| name).as_deref(),
+            crate::save_points(&save).first().map(|point| point.title.as_str()),
             Some("Island Dreams")
         );
+        let points = crate::save_points(&save);
+        assert_eq!(points.len(), 2);
+        assert!(points.iter().all(|point| {
+            point.progress.is_some_and(|progress| (progress - 9.9).abs() < 0.01)
+        }));
         let backup = fs::read_dir(title.join("launcher-backups"))
             .unwrap()
             .flatten()

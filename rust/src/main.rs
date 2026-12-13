@@ -37,58 +37,86 @@ fn has_save_slot(dir: &Path, depth: u8) -> bool {
                     || has_save_slot(&e.path(), depth - 1))
         })
 }
-fn mission(saves: &Path) -> Option<(i64, String)> {
-    let mut best = None;
-    // Account / title / SARC slot / version / header. Ignore junctions and other slots.
-    fn dirs(p: &Path) -> impl Iterator<Item = PathBuf> + use<> {
-        fs::read_dir(p)
+#[derive(Debug)]
+struct SavePoint {
+    timestamp: i64,
+    title: String,
+    slot: u8,
+    progress: Option<f32>,
+}
+
+fn progress_label(progress: Option<f32>) -> String {
+    progress.map_or_else(
+        || "Progresso indisponível".into(),
+        |percent| format!("{percent:.2}%").replace('.', ","),
+    )
+}
+
+fn save_points(saves: &Path) -> Vec<SavePoint> {
+    fn directories(path: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+        use std::os::windows::fs::MetadataExt;
+        fs::read_dir(path)
             .into_iter()
             .flatten()
             .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-            .map(|e| e.path())
+            .filter(|entry| fs::symlink_metadata(entry.path()).is_ok_and(|meta| {
+                meta.is_dir() && meta.file_attributes() & 0x400 == 0
+            }))
+            .map(|entry| entry.path())
     }
-    for slot in dirs(saves).flat_map(|a| dirs(&a)).flat_map(|a| dirs(&a)) {
-        if !slot.file_name()?.to_string_lossy().starts_with("SARC") {
-            continue;
-        }
-        for v in dirs(&slot) {
-            let mut b = [0u8; 296];
-            let Ok(mut f) = fs::File::open(v.join("1")) else {
-                continue;
-            };
-            if !f.metadata().is_ok_and(|m| m.len() == 296)
-                || f.read_exact(&mut b).is_err()
-                || b[..4] != 6u32.to_le_bytes()
-            {
-                continue;
-            }
-            let stamp = i64::from_le_bytes(b[16..24].try_into().unwrap());
-            if !(1..=253402300799).contains(&stamp) {
-                continue;
-            }
-            let units: Vec<_> = b[36..292]
-                .chunks_exact(2)
-                .map(|v| u16::from_le_bytes([v[0], v[1]]))
-                .take_while(|n| *n != 0)
-                .collect();
-            let Ok(name) = String::from_utf16(&units) else {
-                continue;
-            };
-            let name = name
-                .trim()
-                .trim_start_matches("(Salvamento automático) ")
-                .trim();
-            if !name.is_empty()
-                && !name.chars().any(char::is_control)
-                && best.as_ref().is_none_or(|(old, _)| stamp > *old)
-            {
-                best = Some((stamp, name.to_owned()));
-            }
-        }
+
+    let mut points = Vec::new();
+    for slot in directories(saves).flat_map(|path| directories(&path)).flat_map(|path| directories(&path)) {
+        let Some(file_name) = slot.file_name().and_then(|name| name.to_str()) else { continue };
+        let Some((slot_name, _)) = file_name.split_once('~') else { continue };
+        let Some(index) = slot_name.strip_prefix("SARC")
+            .filter(|digits| digits.len() == 4)
+            .and_then(|digits| digits.parse::<u8>().ok())
+            .filter(|index| *index <= 15) else { continue };
+        let latest = directories(&slot).filter_map(|version| {
+            let mut header = [0u8; 296];
+            let mut file = fs::File::open(version.join("1")).ok()?;
+            if file.metadata().ok()?.len() != 296 { return None; }
+            file.read_exact(&mut header).ok()?;
+            if header[..4] != 6u32.to_le_bytes() { return None; }
+            let timestamp = i64::from_le_bytes(header[16..24].try_into().ok()?);
+            if !(1..=253402300799).contains(&timestamp) { return None; }
+            let units = header[36..292].chunks_exact(2)
+                .map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]]))
+                .take_while(|unit| *unit != 0)
+                .collect::<Vec<_>>();
+            let raw_title = String::from_utf16(&units).ok()?;
+            let title = raw_title.trim().trim_start_matches("(Salvamento automático) ").trim();
+            if title.is_empty() || title.chars().any(char::is_control) { return None; }
+            Some(SavePoint {
+                timestamp,
+                title: title.to_owned(),
+                slot: index,
+                progress: read_save_progress(&version.join("0"), slot_name, timestamp),
+            })
+        }).max_by_key(|point| point.timestamp);
+        points.extend(latest);
     }
-    best
+    points.sort_by_key(|point| std::cmp::Reverse(point.timestamp));
+    points
 }
+
+// ASAV v2 story files carry the game's completion percentage in the clear header.
+fn read_save_progress(path: &Path, slot: &str, timestamp: i64) -> Option<f32> {
+    let mut file = fs::File::open(path).ok()?;
+    let mut header = [0u8; 368];
+    file.read_exact(&mut header).ok()?;
+    let word = |offset| u32::from_le_bytes(header[offset..offset+4].try_into().unwrap());
+    if &header[..4] != b"ASAV"
+        || [word(4), word(8), word(12), word(16), word(20)] != [2, 1, 3, 384, 368]
+        || &header[296..304] != slot.as_bytes()
+        || i64::from_le_bytes(header[32..40].try_into().ok()?) != timestamp
+        || u64::from_le_bytes(header[360..368].try_into().ok()?) != file.metadata().ok()?.len()
+    { return None; }
+    let percent = f32::from_bits(word(344));
+    (0.0..=100.0).contains(&percent).then_some(percent)
+}
+
 fn tail(path: &Path) -> io::Result<String> {
     let mut f = fs::File::open(path)?;
     let len = f.metadata()?.len();
@@ -151,7 +179,8 @@ struct Library {
     saved_at: String,
     build: String,
     page: Page,
-    backups: Vec<String>,
+    backups: Vec<(String, Vec<SavePoint>)>,
+    saves: Vec<SavePoint>,
     chosen: usize,
     studio: studio::Studio,
     source: usize,
@@ -328,6 +357,7 @@ impl Library {
             build: String::new(),
             page: Page::Library,
             backups: Vec::new(),
+            saves: Vec::new(),
             chosen: 0,
             studio: studio::Studio::default(),
             source: 0,
@@ -460,7 +490,7 @@ impl Library {
             }
         }
         let folder = self.root.join("data/7952987A/launcher-backups");
-        self.backups = fs::read_dir(folder)
+        self.backups = fs::read_dir(&folder)
             .into_iter()
             .flatten()
             .flatten()
@@ -470,19 +500,24 @@ impl Library {
                 s.strip_prefix("backup-")
                     .is_some_and(|id| id.len() == 17 && id.bytes().all(|b| b.is_ascii_digit()))
             })
+            .map(|id| {
+                let points = save_points(&folder.join(&id));
+                (id, points)
+            })
             .collect();
-        self.backups.sort_unstable_by(|a, b| b.cmp(a));
+        self.backups.sort_unstable_by(|a, b| b.0.cmp(&a.0));
         self.chosen = 0;
         let saves = self.root.join("data/7952987A/saves");
+        self.saves = save_points(&saves);
         self.saved_at.clear();
-        self.mission = if let Some((stamp, name)) = mission(&saves) {
-            if let Some(t) = chrono::DateTime::from_timestamp(stamp, 0) {
+        self.mission = if let Some(point) = self.saves.first() {
+            if let Some(t) = chrono::DateTime::from_timestamp(point.timestamp, 0) {
                 self.saved_at = t
                     .with_timezone(&chrono::Local)
                     .format("%d/%m/%Y %H:%M")
                     .to_string();
             }
-            name
+            point.title.clone()
         } else if has_save_slot(&saves, 3) {
             "Missão não identificada".into()
         } else {
@@ -999,7 +1034,7 @@ impl Library {
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width() - 2.);
                 if !self.saved_at.is_empty() {
-                    ui.label(format!("Último ponto salvo no jogo · {}", self.saved_at));
+                    ui.label(format!("Último ponto salvo · {} · {}", self.saved_at, progress_label(self.saves.first().and_then(|point| point.progress))));
                 }
                 ui.label(if active {
                     "Começar a partir do fim do prólogo guarda a campanha atual em um backup."
@@ -1045,32 +1080,51 @@ impl Library {
                     }
                 }
             });
-        ui.add_space(16.);
-        ui.heading(format!("Backups da campanha  ·  {}", self.backups.len()));
-        if self.backups.is_empty() {
-            ui.label("Ainda não há backups nesta instalação.");
-            return;
-        }
-        ui.label("A campanha atual será guardada antes da restauração.");
+        ui.add_space(12.);
         egui::ScrollArea::vertical()
-            .max_height(215.)
+            .id_salt("campaign-save-list")
+            .max_height((ui.available_height() - 42.).max(80.))
             .show(ui, |ui| {
-                for (i, b) in self.backups.iter().enumerate() {
-                    let id = &b[7..];
+                if !self.saves.is_empty() {
+                    ui.heading("Saves da campanha atual");
+                    for point in &self.saves {
+                        let slot = if point.slot == 15 {
+                            "Automático".to_owned()
+                        } else {
+                            format!("Slot {}", u16::from(point.slot) + 1)
+                        };
+                        ui.label(format!("{}  ·  {}  ·  {}", point.title, progress_label(point.progress), slot));
+                    }
+                    ui.add_space(12.);
+                }
+                ui.heading(format!("Backups da campanha  ·  {}", self.backups.len()));
+                if self.backups.is_empty() {
+                    ui.label("Ainda não há backups nesta instalação.");
+                }
+                for (index, (id, points)) in self.backups.iter().enumerate() {
+                    let id = &id[7..];
                     let date = format!(
-                        "{}/{}/{} · {}:{}:{} UTC",
-                        &id[6..8],
-                        &id[4..6],
-                        &id[..4],
-                        &id[8..10],
-                        &id[10..12],
-                        &id[12..14]
+                        "{}/{}/{} · {}:{} UTC", &id[6..8], &id[4..6], &id[..4], &id[8..10], &id[10..12]
                     );
-                    if ui.selectable_label(self.chosen == i, date).clicked() {
-                        self.chosen = i;
+                    let summary = points.first().map_or_else(
+                        || format!("Título indisponível  ·  {date}"),
+                        |point| format!("{}  ·  {}  ·  {date}", point.title, progress_label(point.progress)),
+                    );
+                    if ui.selectable_label(self.chosen == index, summary).clicked() {
+                        self.chosen = index;
+                    }
+                    if self.chosen == index && points.len() > 1 {
+                        ui.indent(("backup-slots", index), |ui| {
+                            for point in points {
+                                let slot = if point.slot == 15 { "Automático".into() } else { format!("Slot {}", u16::from(point.slot) + 1) };
+                                ui.label(format!("{}  ·  {}  ·  {}", point.title, progress_label(point.progress), slot));
+                            }
+                        });
                     }
                 }
             });
+        if self.backups.is_empty() { return; }
+        ui.label("A campanha atual será guardada antes da restauração.");
         if ui
             .add_enabled(
                 self.studio.job.is_none(),
@@ -1078,7 +1132,7 @@ impl Library {
             )
             .clicked()
         {
-            let id = self.backups[self.chosen].clone();
+            let id = self.backups[self.chosen].0.clone();
             self.save_action(&id);
         }
     }
@@ -1551,7 +1605,7 @@ mod tests {
     }
     #[test]
     fn missing_save_is_empty() {
-        assert!(mission(Path::new("absent-test-save-folder")).is_none());
+        assert!(save_points(Path::new("absent-test-save-folder")).is_empty());
     }
 }
 impl Library {

@@ -4,6 +4,16 @@ A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
 
+## 1.8.6-beta.3 — Título e progresso dos saves
+
+- **Saves** mostra o título da missão e a porcentagem de conclusão gravada pelo jogo em cada slot, incluindo o salvamento automático.
+- Cada backup mostra o título e o progresso do save mais recente. Selecione o backup para ver os slots que ele contém.
+- Quando um arquivo tem um cabeçalho sem percentual legível, a tela mostra **Progresso indisponível**.
+
+A leitura do perfil de campanha foi verificada com o save do prólogo e com arquivos locais do LarpCity 1.3.1. A versão estável disponível pelo atualizador é a 1.8.5.
+
+Para testar, selecione o canal **Beta** em **Atualizações** e aplique a atualização. Para uma instalação separada, extraia o ZIP e abra **Larp/LarpLauncher.exe**.
+
 ## 1.8.6-beta.2 — Mods e Port Watch integrado
 
 - **Explorar mods** abre a página oficial do mod dentro do launcher. Use **Voltar ao catálogo** para retomar a seleção ou **Ficha rápida** para ver descrição, galeria, versões e compatibilidade no visual do launcher.
