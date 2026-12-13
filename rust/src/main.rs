@@ -52,6 +52,35 @@ fn progress_label(progress: Option<f32>) -> String {
     )
 }
 
+fn save_point_card(ui: &mut egui::Ui, point: &SavePoint, recent: bool) {
+    egui::Frame::new().fill(PANEL).corner_radius(12).inner_margin(12).show(ui, |ui| {
+        ui.set_width((ui.available_width() - 4.).max(0.));
+        save_point_row(ui, point, recent);
+    });
+}
+
+fn save_point_row(ui: &mut egui::Ui, point: &SavePoint, recent: bool) {
+    let kind = if point.slot == 15 { "Automático".into() } else { format!("Manual · Slot {}", u16::from(point.slot) + 1) };
+    let meta = if recent { format!("{kind} · Mais recente") } else { kind };
+    ui.horizontal(|ui| {
+        // Give titles room to wrap while keeping percentages aligned.
+        let width = (ui.available_width() - 112.).max(100.);
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            ui.label(RichText::new(&point.title).size(16.).strong());
+            ui.label(RichText::new(meta).size(12.).color(MUTED));
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if point.progress.is_some() {
+                ui.label(RichText::new(progress_label(point.progress)).size(21.).strong().color(ACCENT))
+                    .on_hover_text("Progresso total registrado pelo jogo neste save");
+            } else {
+                ui.label(RichText::new("Sem %").color(MUTED)).on_hover_text("Progresso indisponível");
+            }
+        });
+    });
+}
+
 fn save_points(saves: &Path) -> Vec<SavePoint> {
     fn directories(path: &Path) -> impl Iterator<Item = PathBuf> + use<> {
         use std::os::windows::fs::MetadataExt;
@@ -176,12 +205,10 @@ struct Library {
     logo: egui::TextureHandle,
     display: egui::FontFamily,
     mission: String,
-    saved_at: String,
     build: String,
     page: Page,
     backups: Vec<(String, Vec<SavePoint>)>,
     saves: Vec<SavePoint>,
-    chosen: usize,
     studio: studio::Studio,
     source: usize,
     live: bool,
@@ -353,12 +380,10 @@ impl Library {
             art,
             display,
             mission: String::new(),
-            saved_at: String::new(),
             build: String::new(),
             page: Page::Library,
             backups: Vec::new(),
             saves: Vec::new(),
-            chosen: 0,
             studio: studio::Studio::default(),
             source: 0,
             live: true,
@@ -506,17 +531,9 @@ impl Library {
             })
             .collect();
         self.backups.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-        self.chosen = 0;
         let saves = self.root.join("data/7952987A/saves");
         self.saves = save_points(&saves);
-        self.saved_at.clear();
         self.mission = if let Some(point) = self.saves.first() {
-            if let Some(t) = chrono::DateTime::from_timestamp(point.timestamp, 0) {
-                self.saved_at = t
-                    .with_timezone(&chrono::Local)
-                    .format("%d/%m/%Y %H:%M")
-                    .to_string();
-            }
             point.title.clone()
         } else if has_save_slot(&saves, 3) {
             "Missão não identificada".into()
@@ -990,152 +1007,101 @@ impl Library {
         self.refresh();
     }
     fn campaign_view(&mut self, ui: &mut egui::Ui) {
-        let active = !self.campaign_choice();
-        let title = if active {
-            self.mission.as_str()
-        } else {
-            "Pular prólogo?"
-        };
-        let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 172.), Sense::hover());
-        let p = ui.painter();
-        p.add(
-            egui::epaint::RectShape::filled(r, 16, C::WHITE).with_texture(
-                self.art.id(),
-                Rect::from_min_max(Pos2::new(0., 0.3), Pos2::new(1., 0.86)),
-            ),
-        );
-        p.rect_filled(r, 16, C::from_black_alpha(103));
-        p.text(
-            r.left_top() + Vec2::new(24., 22.),
-            Align2::LEFT_TOP,
-            if active {
-                "CAMPANHA   /   ÚLTIMO PONTO SALVO"
-            } else {
-                "CAMPANHA   /   PRIMEIRO ACESSO"
-            },
-            FontId::proportional(13.),
-            ACCENT,
-        );
-        ui.scope_builder(
-            egui::UiBuilder::new().max_rect(r.shrink2(Vec2::new(24., 52.))),
-            |u| {
-                u.label(
-                    RichText::new(title)
-                        .font(FontId::new(32., self.display.clone()))
-                        .color(PAPER),
-                );
-            },
-        );
-        ui.add_space(10.);
-        egui::Frame::new()
-            .fill(PANEL)
-            .corner_radius(12)
-            .inner_margin(16)
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width() - 2.);
-                if !self.saved_at.is_empty() {
-                    ui.label(format!("Último ponto salvo · {} · {}", self.saved_at, progress_label(self.saves.first().and_then(|point| point.progress))));
-                }
-                ui.label(if active {
-                    "Começar a partir do fim do prólogo guarda a campanha atual em um backup."
-                } else {
-                    "Comece a explorar a cidade com o prólogo concluído."
-                });
-                if ui
-                    .add_enabled(
-                        self.studio.job.is_none(),
-                        egui::Button::new(if self.mission == "Escolher campanha" {
-                            "Sim, pular prólogo"
-                        } else {
-                            "Usar Island Dreams"
-                        }),
-                    )
-                    .clicked()
-                {
-                    self.save_action("island");
-                }
-                if ui
-                    .add_enabled(
-                        self.studio.job.is_none(),
-                        egui::Button::new(if active {
-                            "Continuar jogo"
-                        } else {
-                            "Não, jogar o prólogo"
-                        }),
-                    )
-                    .clicked()
-                {
-                    if !self.installed()
-                        || self.root.join("launcher/initial-cache.pending").exists()
-                    {
-                        self.primary();
-                    } else {
-                        match storage::atomic(
-                            &self.root.join("data/7952987A/launcher-campaign.txt"),
-                            b"chosen",
-                        ) {
-                            Ok(()) => self.primary(),
-                            Err(e) => self.notice = e.to_string(),
-                        }
-                    }
-                }
-            });
+        let first_access = self.campaign_choice();
+        self.section_head(ui, if first_access { "Pular prólogo?" } else { "Saves da campanha" }, "");
         ui.add_space(12.);
-        egui::ScrollArea::vertical()
-            .id_salt("campaign-save-list")
-            .max_height((ui.available_height() - 42.).max(80.))
-            .show(ui, |ui| {
-                if !self.saves.is_empty() {
-                    ui.heading("Saves da campanha atual");
-                    for point in &self.saves {
-                        let slot = if point.slot == 15 {
-                            "Automático".to_owned()
+
+        let idle = self.studio.job.is_none();
+        ui.horizontal(|ui| {
+            let continue_label = if first_access { "Jogar o prólogo" } else { "Continuar jogo" };
+            let skip_label = if first_access { "Pular prólogo" } else { "Começar do fim do prólogo" };
+
+            let play = egui::Button::new(RichText::new(continue_label).color(BASE).strong())
+                .fill(ACCENT).min_size(Vec2::new(150., 36.));
+            if ui.add_enabled(idle, play).clicked() {
+                if !self.installed() || self.root.join("launcher/initial-cache.pending").exists() {
+                    self.primary();
+                } else {
+                    match storage::atomic(
+                        &self.root.join("data/7952987A/launcher-campaign.txt"), b"chosen",
+                    ) {
+                        Ok(()) => self.primary(),
+                        Err(error) => self.notice = error.to_string(),
+                    }
+                }
+            }
+            if ui.add_enabled(idle, egui::Button::new(skip_label)).clicked() {
+                self.save_action("island");
+            }
+            if first_access {
+                ui.colored_label(MUTED, "Escolha como começar a campanha.");
+            }
+        });
+        ui.add_space(14.);
+
+        let list_height = (ui.available_height() - 55.).max(90.);
+        let mut restore = None;
+        ui.columns(2, |columns| {
+            let current = &mut columns[0];
+            current.heading("No jogo agora");
+            current.colored_label(MUTED, "Estes saves aparecem no menu Carregar jogo.");
+            current.add_space(8.);
+            egui::ScrollArea::vertical().id_salt("current-campaign-saves")
+                .max_height(list_height).show(current, |ui| {
+                    if self.saves.is_empty() {
+                        ui.colored_label(MUTED, if first_access {
+                            "Nenhum save criado ainda."
                         } else {
-                            format!("Slot {}", u16::from(point.slot) + 1)
-                        };
-                        ui.label(format!("{}  ·  {}  ·  {}", point.title, progress_label(point.progress), slot));
-                    }
-                    ui.add_space(12.);
-                }
-                ui.heading(format!("Backups da campanha  ·  {}", self.backups.len()));
-                if self.backups.is_empty() {
-                    ui.label("Ainda não há backups nesta instalação.");
-                }
-                for (index, (id, points)) in self.backups.iter().enumerate() {
-                    let id = &id[7..];
-                    let date = format!(
-                        "{}/{}/{} · {}:{} UTC", &id[6..8], &id[4..6], &id[..4], &id[8..10], &id[10..12]
-                    );
-                    let summary = points.first().map_or_else(
-                        || format!("Título indisponível  ·  {date}"),
-                        |point| format!("{}  ·  {}  ·  {date}", point.title, progress_label(point.progress)),
-                    );
-                    if ui.selectable_label(self.chosen == index, summary).clicked() {
-                        self.chosen = index;
-                    }
-                    if self.chosen == index && points.len() > 1 {
-                        ui.indent(("backup-slots", index), |ui| {
-                            for point in points {
-                                let slot = if point.slot == 15 { "Automático".into() } else { format!("Slot {}", u16::from(point.slot) + 1) };
-                                ui.label(format!("{}  ·  {}  ·  {}", point.title, progress_label(point.progress), slot));
-                            }
+                            "Nenhum slot pôde ser lido."
                         });
                     }
-                }
-            });
-        if self.backups.is_empty() { return; }
-        ui.label("A campanha atual será guardada antes da restauração.");
-        if ui
-            .add_enabled(
-                self.studio.job.is_none(),
-                egui::Button::new("Restaurar backup selecionado"),
-            )
-            .clicked()
-        {
-            let id = self.backups[self.chosen].0.clone();
+                    for (index, point) in self.saves.iter().enumerate() {
+                        save_point_card(ui, point, index == 0);
+                        ui.add_space(6.);
+                    }
+                });
+
+            let backups = &mut columns[1];
+            backups.heading("Backups");
+            backups.colored_label(MUTED, "Restaurar guarda uma cópia dos saves atuais.");
+            backups.add_space(8.);
+            egui::ScrollArea::vertical().id_salt("campaign-backups")
+                .max_height(list_height).show(backups, |ui| {
+                    if self.backups.is_empty() {
+                        ui.colored_label(MUTED, "Nenhum backup guardado ainda.");
+                    }
+                    for (id, points) in &self.backups {
+                        let date = chrono::NaiveDateTime::parse_from_str(&id[7..], "%Y%m%d%H%M%S%3f")
+                            .map(|stamp| stamp.and_utc().with_timezone(&chrono::Local)
+                                .format("%d/%m/%Y às %H:%M").to_string())
+                            .unwrap_or_else(|_| "Data indisponível".into());
+                        egui::Frame::new().fill(PANEL).corner_radius(12).inner_margin(12).show(ui, |ui| {
+                            ui.set_width((ui.available_width() - 4.).max(0.));
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(date).strong());
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if ui.add_enabled(idle, egui::Button::new("Restaurar este backup")).clicked() {
+                                        restore = Some(id.clone());
+                                    }
+                                });
+                            });
+                            ui.separator();
+                            if points.is_empty() {
+                                ui.colored_label(MUTED, "Título e progresso indisponíveis.");
+                            }
+                            for point in points {
+                                save_point_row(ui, point, false);
+                            }
+                        });
+                        ui.add_space(6.);
+                    }
+                });
+        });
+        if let Some(id) = restore {
             self.save_action(&id);
         }
     }
+
     fn log_view(&mut self, ui: &mut egui::Ui) {
         self.section_head(ui, "Prévia dos logs", "LARP   /   CINEMA");
         self.system_tabs(ui);

@@ -4,6 +4,14 @@ A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
 
+## 1.8.6-beta.4 — Tela de saves mais clara
+
+- **No jogo agora** mostra os saves disponíveis em **Carregar jogo**, com título, porcentagem e indicação de slot manual ou automático.
+- **Backups** mostra as cópias agrupadas por data. Cada cópia tem seu botão **Restaurar este backup** e preserva os saves atuais antes de aplicar a restauração.
+- **Continuar jogo** e **Começar do fim do prólogo** ficam no topo da tela.
+
+Para testar, selecione o canal **Beta** em **Atualizações**. Para uma instalação separada, extraia o ZIP e abra **Larp/LarpLauncher.exe**.
+
 ## 1.8.6-beta.3 — Título e progresso dos saves
 
 - **Saves** mostra o título da missão e a porcentagem de conclusão gravada pelo jogo em cada slot, incluindo o salvamento automático.
