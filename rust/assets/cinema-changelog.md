@@ -1,8 +1,19 @@
 # Histórico do Larp Launcher Project
 
-A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.8.5**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
+A numeração abaixo identifica as etapas do **launcher**. As versões 1.0 a 1.4 foram reconstruídas a partir do protótipo, dos ZIPs preservados e de seus fontes. Um mesmo pacote antigo já reunia mudanças de várias etapas. A versão principal disponível para download é a **1.8.6**. Números como `v1.2.4-amd` identificam o **port LarpCity** instalado pelo launcher.
 
 **A versão 1.5 é mais indicada para quem usa placa de vídeo AMD Radeon.** A instalação do port e a preparação offline do cache foram testadas em AMD. O suporte NVIDIA está **em testes, com validação pendente**, tanto no pacote principal quanto na variante de prioridade normal.
+
+## 1.8.6 — Mods, Port Watch e saves
+
+- **Mods** tem catálogo por categoria, busca, prévias e filtro de instalação direta. Os pacotes reconhecidos aparecem em **Meus mods**, com controles de ativação e desativação.
+- **Ver no Port Watch** abre a página oficial dentro do launcher com WebView2. A **Ficha rápida** mostra descrição, galeria, versões e relatos de compatibilidade.
+- **Saves** separa os slots que aparecem em **Carregar jogo** dos backups. Cada slot mostra o título e o progresso gravado pelo jogo. Restaurar um backup guarda primeiro os saves atuais.
+- Corrigidas a validação do pacote FULL 1.3.1 AMD e a detecção de caminhos do jogo em instalações novas.
+
+A instalação e os controles dos mods foram testados em pastas isoladas. A compatibilidade dentro do jogo varia conforme o mod e o port. Em alguns casos, a gravação do cache de shaders pode atingir o tempo limite.
+
+Para atualizar, use **Atualizações → Verificar launcher**. Para instalar em outra pasta, extraia o ZIP AMD-NVIDIA e abra **Larp/LarpLauncher.exe**.
 
 ## 1.8.6-beta.4 — Tela de saves mais clara
 
