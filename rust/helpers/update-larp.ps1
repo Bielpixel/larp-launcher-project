@@ -6,7 +6,7 @@
 $ErrorActionPreference = 'Stop'
 $headers = @{ 'User-Agent' = 'Larp-Launcher'; 'Accept' = 'application/vnd.github+json' }
 $releasesUrl = 'https://api.github.com/repos/larpcity/larp/releases?per_page=100'
-$versionPattern = '^v(?<base>[0-9]+\.[0-9]+\.[0-9]+)(?:-(?<flavor>amd|nvidia)(?:\.(?<revision>[0-9]+))?)?(?:-rc\.(?<rc>[0-9]+))?$'
+$versionPattern = '^v(?<base>[0-9]+\.[0-9]+(?:\.[0-9]+)?)(?:-(?<flavor>amd|nvidia)(?:\.(?<revision>[0-9]+))?)?(?:-rc\.(?<rc>[0-9]+))?$'
 
 function Test-GitHubRateLimit($Response) {
     if (!$Response) { return $false }
@@ -19,15 +19,17 @@ function Get-Version([string]$Tag) {
     if ($Tag -notmatch $versionPattern) { return $null }
     $revision = 0
     if ($Matches.revision) { $revision = [int]$Matches.revision }
-    [version]("$($Matches.base).$revision")
+    $base = [version]$Matches.base
+    [version]::new($base.Major, $base.Minor, [Math]::Max(0, $base.Build), $revision)
 }
 
 function Get-Build([string]$Path) {
     $contents = Get-Content -LiteralPath $Path -Raw
-    if ($contents -notmatch '(?im)^\s*(?:LARP(?:City)?\s+)?(v\d+\.\d+\.\d+(?:-(?:amd|nvidia)(?:\.\d+)?)?(?:-rc\.\d+)?)\s') {
+    if ($contents -notmatch '(?i)^\s*(?:LARP(?:City)?\s+)?(v\S+)\s') {
         throw 'O BUILD.txt não contém uma versão reconhecida.'
     }
     $tag = $Matches[1]
+    if ($tag -notmatch $versionPattern) { throw 'O BUILD.txt não contém uma versão reconhecida.' }
     $channel = if ($tag -match '-amd' -or $contents -match '(?im)^Branch:\s*amd-test\s*$|^[^\r\n]*Windows[^\r\n]*AMD') { 'amd' } else { 'nvidia' }
     $hash = if ($contents -match '(?im)^larp\.exe SHA-256:\s*([a-f0-9]{64})\s*$') { $Matches[1] }
     $platform = if ($contents -match '(?i)^\s*(?:Larp(?:City)?\s+)?v[^\s]+\s+-\s+Windows\s+(AMD|NVIDIA)\b') { $Matches[1].ToLowerInvariant() }
@@ -36,7 +38,7 @@ function Get-Build([string]$Path) {
 
 function Assert-BuildMatch($Build, [string]$Tag, [string]$Channel) {
     # Shared stable releases can put the GPU suffix only in the asset name.
-    $shared = $Build.Tag -match '^v[0-9]+\.[0-9]+\.[0-9]+$' -and
+    $shared = $Build.Tag -match '^v\d+\.\d+(?:\.\d+)?$' -and
         $Tag -eq "$($Build.Tag)-$Channel" -and $Build.Platform -eq $Channel
     if ($Build.Channel -ne $Channel -or ($Build.Platform -and $Build.Platform -ne $Channel) -or
         ($Build.Tag -ne $Tag -and !$shared)) {
@@ -69,18 +71,20 @@ function Find-Update($Releases, [string]$Channel, [int]$Limit = 1, [string]$Pack
         if ($null -eq $version) { continue }
         # A shared release can contain a channel-specific build tag in its ZIP name.
         $buildTags = @($tag)
-        if ($Channel -eq 'amd' -and $tag -match '^v[0-9]+\.[0-9]+\.[0-9]+$') {
-            $buildTags += "$tag-amd"
+        if ($Channel -eq 'amd' -and $tag -match '^v\d+\.\d+(?:\.\d+)?(?:-rc\.\d+)?$') {
+            $buildTags += ($tag -replace '^(v\d+\.\d+(?:\.\d+)?)', '$1-amd')
         }
         $tagAlternatives = ($buildTags | ForEach-Object { [regex]::Escape($_) }) -join '|'
         $assetPattern = '^larp-(?<buildTag>' + $tagAlternatives + ')-' + $platform + '-' + $PackageType + '\.zip$'
         foreach ($asset in $release.assets) {
             if ($asset.name -cmatch $assetPattern -and $asset.state -eq 'uploaded') {
-                [pscustomobject]@{ Version = $version; Tag = $Matches.buildTag; Candidate = [bool]($tag -match "-rc\."); Asset = $asset; Release = $release }
+                $buildTag = $Matches.buildTag
+                $rc = if ($buildTag -match '-rc\.(\d+)$') { [int]$Matches[1] } else { 0 }
+                [pscustomobject]@{ Version = $version; Tag = $buildTag; Candidate = [bool]($rc -gt 0); Rc = $rc; Asset = $asset; Release = $release }
             }
         }
     }
-    $candidates | Sort-Object -Property @{Expression="Version";Descending=$true}, @{Expression="Candidate";Descending=$false}, @{Expression={$_.Release.published_at};Descending=$true} | Select-Object -First $Limit
+    $candidates | Sort-Object -Property @{Expression="Version";Descending=$true}, @{Expression="Candidate";Descending=$false}, @{Expression="Rc";Descending=$true}, @{Expression={$_.Release.published_at};Descending=$true} | Select-Object -First $Limit
 }
 
 function Assert-PackagePath([string]$Relative) {
@@ -283,6 +287,11 @@ try {
         if ($body.Length -gt 24000) { $body = $body.Substring(0,24000) }
         $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($body))
         "RELEASE|$($item.Tag)|$encoded|$($item.Release.tag_name)|$([int]$item.Release.prerelease)"
+    }
+    if ($installed) {
+        $installedVersion = Get-Version $installed.Tag
+        $preview = $catalog | Where-Object { $_.Candidate -and $_.Version -gt $installedVersion } | Select-Object -First 1
+        if ($preview) { "PREVIEW|$($preview.Tag)" }
     }
     $update = if ($Version) { $catalog | Where-Object Tag -ceq $Version | Select-Object -First 1 }
               else { $catalog | Where-Object { !$_.Candidate -and !$_.Release.prerelease } | Select-Object -First 1 }

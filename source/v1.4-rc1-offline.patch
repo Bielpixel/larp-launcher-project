@@ -1,0 +1,370 @@
+diff --git a/apps/larp/src/main.rs b/apps/larp/src/main.rs
+index f394daf..9b03445 100644
+--- a/apps/larp/src/main.rs
++++ b/apps/larp/src/main.rs
+@@ -105,6 +105,14 @@ struct Cli {
+
+ #[derive(Subcommand)]
+ enum Command {
++    /// Rebuild recorded D3D12 pipelines without opening the game.
++    WarmCache {
++        /// Directory containing MicrosoftGame.config, used to find the title settings.
++        title_dir: std::path::PathBuf,
++        /// Installed Larp executable whose startup should use the warm manifest.
++        #[arg(long)]
++        manifest_for: PathBuf,
++    },
+     /// Summarise one PE image: headers, sections, imports, TLS, build id.
+     Inspect {
+         file: PathBuf,
+@@ -470,6 +478,7 @@ fn main() -> Result<()> {
+             let heap = None;
+             recommend::run(exe.as_deref(), apply, heap)
+         }
++        Command::WarmCache { title_dir, manifest_for } => run::warm_cache(&title_dir, manifest_for),
+         Command::Config { get } => show_config(get),
+         Command::ZipLogs { play_log } => ziplogs::run(play_log.as_deref()),
+         Command::StartupReport { log } => startup_report::run(log),
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 745473b..ceb0af4 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -1304,3 +1304,20 @@ mod quiet_title_watchdog_tests {
+         assert!(finished.load(Ordering::Acquire));
+     }
+ }
++
++/// Rebuild recorded pipelines with the title's startup settings, without executing it.
++pub fn warm_cache(title_dir: &Path, manifest_for: std::path::PathBuf) -> Result<()> {
++    anyhow::ensure!(manifest_for.is_file(), "Runtime not found: {}", manifest_for.display());
++    anyhow::ensure!(title_dir.is_dir(), "Title directory does not exist: {}", title_dir.display());
++    let cfg = larp_core::Config::load()?;
++    let manifest = std::fs::read_to_string(title_dir.join("MicrosoftGame.config"))?;
++    let title = larp_hle::runtime::Title::from_manifest(&manifest);
++    let settings = cfg.data_dir.join(format!("{:08X}", title.id)).join("settings.ini");
++    larp_hle::console::set(larp_hle::console::Console::SeriesS);
++    menu_choices(&title_dir.join("game_scarlett_master.exe"), None, None);
++    let threads = larp_hle::settings::layer_value(&settings, "preload_threads");
++    larp_hle::modules::d3d12x::configure_preload_threads(preload_threads_setting(threads.as_deref()));
++    larp_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?, pipelines_dir(&cfg, &settings)?);
++    crate::open_shader_replacements()?;
++    larp_hle::modules::d3d12x::warm_offline().map_err(anyhow::Error::msg)
++}
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+index 95503ac..a5ebd72 100644
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -1066,7 +1066,7 @@ pub fn stacks_at_stall(dump: fn()) {
+ }
+
+ pub use make::configure_graphics_pipeline_residency;
+-pub use make::configure_preload_threads;
++pub use make::{configure_preload_threads, warm_offline};
+ pub use make::{on_preload_exit, preload_done};
+
+ /// Keeps compiled host pipelines, and the list of the pipelines the title
+diff --git a/crates/larp-gpu/src/pipeline/blobs.rs b/crates/larp-gpu/src/pipeline/blobs.rs
+index 35214e5..63b306f 100644
+--- a/crates/larp-gpu/src/pipeline/blobs.rs
++++ b/crates/larp-gpu/src/pipeline/blobs.rs
+@@ -889,6 +889,14 @@ fn keep(store: &Store, name: &str, blob: Arc<[u8]>, replace: bool) {
+     }
+ }
+
++/// Blobs written by this process, or an error if the writer failed.
++pub(crate) fn offline_written() -> Result<u64, &'static str> {
++    if COUNTS.write_failed.load(Relaxed) != 0 {
++        return Err("Could not write one or more pipeline blobs");
++    }
++    Ok(COUNTS.written.load(Relaxed))
++}
++
+ /// The entries given to the writer and not written yet.
+ pub(crate) fn queued_writes() -> u64 {
+     COUNTS.queue.load(Relaxed)
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index e5b8809..a7bbd4d 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -268,7 +268,8 @@ impl Pending {
+         let world = !compute && kept_under_commit_guard(self.world.load(Ordering::Relaxed), commit_low);
+         let always_keep = compute || keep_graphics_pipelines();
+         let guarded = keep_drawn || keep_quad || world;
+-        let keep_resident = always_keep || kept_under_commit_guard(guarded, commit_low);
++        let keep_resident = !OFFLINE_WARM.load(Ordering::Relaxed)
++            && (always_keep || kept_under_commit_guard(guarded, commit_low));
+         let warming = self.needs_blob_only(keep_resident);
+         // Counted in play when a title thread waited for it ([`waiting_for`]).
+         let waited = || self.waited.load(Ordering::Relaxed);
+@@ -2312,86 +2313,7 @@ fn in_world_load(hooked: bool, hold: bool, phases_done: bool, hold_ended_ms: u64
+ fn listed() {
+     HOLD.store(true, Ordering::Relaxed);
+     let spawned = std::thread::Builder::new().name("larp-pipelines-listed".into()).spawn(|| {
+-        let began = Instant::now();
+-        // Before any listed pipeline is queued: those it names are then
+-        // passed over undescribed (`Pending::make`).
+-        super::manifest::load();
+-        let with_variant = super::created::quads();
+-        // Drawn keys among the listed ones, only when that retention is on
+-        // (otherwise its list is never read).
+-        let count_drawn = keep_drawn_pipelines_enabled();
+-        let [mut queued, mut variants, mut listed_drawn] = [0u64; 3];
+-        // What is read here is also what the first save of the list needs
+-        // of the files (`super::created::seed`), so that the blobs' writer
+-        // does not read and key them again; only when both read whole.
+-        let read = super::blobs::dir().map(|dir| super::created::read_listed(dir, |pending| {
+-            let p = shared(pending);
+-            queue(&p);
+-            queued += 1;
+-            listed_drawn += u64::from(count_drawn && drawn_before(p.key()));
+-            // `LARP_QUAD_PREWARM=1`: also every pipeline that can take the
+-            // quad sample mask (the title's dithered fade-in), not only those
+-            // an earlier run's draw asked a variant of. An unseen variant is
+-            // not ready at its first fade-in draw: since v1.2.1 that draw is
+-            // drawn whole with the base pipeline until the workers have made
+-            // it (by default), or waits for it to be compiled on the draw
+-            // thread, 0.3-1.8 s each (83 of one run's 93 in-play compiles),
+-            // with `LARP_QUAD_VARIANT_WAIT=1`. Prewarmed, it is made here and
+-            // kept (`keeps_quad_variant`), so it is ready. Guessing is why it
+-            // is opt-in: #109 narrowed the startup prewarm to the variants
+-            // used before, as guessed ones caused real creations on warm
+-            // starts. `takes_quad_mask` keeps the guess to pipelines that can
+-            // take the mask at all.
+-            if let Some(g) = p.graphics.as_deref()
+-                && (with_variant.contains(p.key()) || (quad_prewarm() && g.takes_quad_mask()))
+-            {
+-                queue(&shared(Pending::quad_of(&p)));
+-                variants += 1;
+-            }
+-            p
+-        }));
+-        let (without_shader, catalog_bytes, catalog_mapped) = match read {
+-            Some(Ok(read)) => {
+-                let n = read.without_shader;
+-                let bytes = read.catalog_bytes;
+-                let mapped = read.catalog_mapped;
+-                super::created::seed(read);
+-                (n, bytes, mapped)
+-            }
+-            Some(Err(e)) => {
+-                tracing::warn!(error = %e, "pipelines: the listed creations could not be read");
+-                (0, 0, false)
+-            }
+-            None => (0, 0, false),
+-        };
+-        let (peak_private, peak_working) = peak_memory().unwrap_or((0, 0));
+-        tracing::info!(
+-            catalog_bytes,
+-            catalog_mmap = catalog_mapped,
+-            listed = queued + without_shader,
+-            queued,
+-            quad_mask_variants = variants,
+-            without_a_stored_shader = without_shader,
+-            ms = began.elapsed().as_millis() as u64,
+-            peak_private_mib = peak_private >> 20,
+-            peak_working_mib = peak_working >> 20,
+-            "pipelines: those of the title's creations in earlier runs are queued"
+-        );
+-        if count_drawn {
+-            // Of the keys draws of earlier runs left: those the list names
+-            // are made by the hold, the others only if the title creates
+-            // them again. Whether each is then kept is the commit guard's
+-            // call when it is made, so this says the guard's state now, not
+-            // a count of kept ones.
+-            let drawn = u64::try_from(drawn_set().len()).unwrap_or(u64::MAX);
+-            tracing::info!(
+-                drawn,
+-                listed = listed_drawn,
+-                not_listed = drawn.saturating_sub(listed_drawn),
+-                paused_by_commit_guard = DRAWN_COMMIT_LOW.load(Ordering::Relaxed),
+-                "pipelines: of the graphics pipelines draws asked for in earlier runs, those the queued list names"
+-            );
+-        }
++        queue_listed();
+         // Finish submitting the list before a button can take the title
+         // to the barrier. Its wait still covers every outstanding compile.
+         let preload = preload_asked(std::env::var("LARP_PRELOAD").ok().as_deref());
+@@ -2407,6 +2329,137 @@ fn listed() {
+     progress();
+ }
+
++fn queue_listed() -> (u64, u64, u64) {
++    let began = Instant::now();
++    // Before any listed pipeline is queued: those it names are then
++    // passed over undescribed (`Pending::make`).
++    super::manifest::load();
++    let with_variant = super::created::quads();
++    // Drawn keys among the listed ones, only when that retention is on
++    // (otherwise its list is never read).
++    let count_drawn = keep_drawn_pipelines_enabled();
++    let [mut queued, mut variants, mut listed_drawn] = [0u64; 3];
++    // What is read here is also what the first save of the list needs
++    // of the files (`super::created::seed`), so that the blobs' writer
++    // does not read and key them again; only when both read whole.
++    let read = super::blobs::dir().map(|dir| super::created::read_listed(dir, |pending| {
++        let p = shared(pending);
++        queue(&p);
++        queued += 1;
++        listed_drawn += u64::from(count_drawn && drawn_before(p.key()));
++        // `LARP_QUAD_PREWARM=1`: also every pipeline that can take the
++        // quad sample mask (the title's dithered fade-in), not only those
++        // an earlier run's draw asked a variant of. An unseen variant is
++        // not ready at its first fade-in draw: since v1.2.1 that draw is
++        // drawn whole with the base pipeline until the workers have made
++        // it (by default), or waits for it to be compiled on the draw
++        // thread, 0.3-1.8 s each (83 of one run's 93 in-play compiles),
++        // with `LARP_QUAD_VARIANT_WAIT=1`. Prewarmed, it is made here and
++        // kept (`keeps_quad_variant`), so it is ready. Guessing is why it
++        // is opt-in: #109 narrowed the startup prewarm to the variants
++        // used before, as guessed ones caused real creations on warm
++        // starts. `takes_quad_mask` keeps the guess to pipelines that can
++        // take the mask at all.
++        if let Some(g) = p.graphics.as_deref()
++            && (with_variant.contains(p.key()) || (quad_prewarm() && g.takes_quad_mask()))
++        {
++            queue(&shared(Pending::quad_of(&p)));
++            variants += 1;
++        }
++        p
++    }));
++    let (without_shader, catalog_bytes, catalog_mapped) = match read {
++        Some(Ok(read)) => {
++            let n = read.without_shader;
++            let bytes = read.catalog_bytes;
++            let mapped = read.catalog_mapped;
++            super::created::seed(read);
++            (n, bytes, mapped)
++        }
++        Some(Err(e)) => {
++            tracing::warn!(error = %e, "pipelines: the listed creations could not be read");
++            (0, 0, false)
++        }
++        None => (0, 0, false),
++    };
++    let (peak_private, peak_working) = peak_memory().unwrap_or((0, 0));
++    tracing::info!(
++        catalog_bytes,
++        catalog_mmap = catalog_mapped,
++        listed = queued + without_shader,
++        queued,
++        quad_mask_variants = variants,
++        without_a_stored_shader = without_shader,
++        ms = began.elapsed().as_millis() as u64,
++        peak_private_mib = peak_private >> 20,
++        peak_working_mib = peak_working >> 20,
++        "pipelines: those of the title's creations in earlier runs are queued"
++    );
++    if count_drawn {
++        // Of the keys draws of earlier runs left: those the list names
++        // are made by the hold, the others only if the title creates
++        // them again. Whether each is then kept is the commit guard's
++        // call when it is made, so this says the guard's state now, not
++        // a count of kept ones.
++        let drawn = u64::try_from(drawn_set().len()).unwrap_or(u64::MAX);
++        tracing::info!(
++            drawn,
++            listed = listed_drawn,
++            not_listed = drawn.saturating_sub(listed_drawn),
++            paused_by_commit_guard = DRAWN_COMMIT_LOW.load(Ordering::Relaxed),
++            "pipelines: of the graphics pipelines draws asked for in earlier runs, those the queued list names"
++        );
++    }
++    (queued, variants, without_shader)
++}
++
++static OFFLINE_WARM: AtomicBool = AtomicBool::new(false);
++
++pub fn warm_offline() -> Result<(), &'static str> {
++    OFFLINE_WARM.store(true, Ordering::Relaxed);
++    // Start the same D3D12 device and cache identity used during gameplay.
++    crate::host::host().ok_or("Could not initialize the D3D12 device")?;
++    configure_graphics_pipeline_residency(false);
++    let (queued, variants, missing) = queue_listed();
++    println!("offline-queued {queued} {variants} {missing}");
++    if queued == 0 {
++        return Err("No usable recorded pipelines. Run the title once to record its pipelines.");
++    }
++    let mut last_checkpoint = Instant::now();
++    while WAITING.load(Ordering::Relaxed) != 0 {
++        println!("offline-pending {}", WAITING.load(Ordering::Relaxed));
++        if last_checkpoint.elapsed() >= Duration::from_secs(10) {
++            write_offline_manifest("offline-checkpoint")?;
++            last_checkpoint = Instant::now();
++        }
++        std::thread::sleep(Duration::from_secs(1));
++    }
++    let limit = Duration::from_secs(PRELOAD_FLUSH_S);
++    let began = Instant::now();
++    while !flushed(super::blobs::queued_writes(), began.elapsed(), limit) {
++        std::thread::sleep(Duration::from_millis(100));
++    }
++    if super::blobs::queued_writes() != 0 {
++        return Err("Timed out waiting for the pipeline cache writer");
++    }
++    let processed = FINISHED.load(Ordering::Relaxed);
++    let written = super::blobs::offline_written()?;
++    write_offline_manifest("offline-manifest")?;
++    let reused = super::blobs::LOADED.load(Ordering::Relaxed) + super::blobs::PASSED_OVER.load(Ordering::Relaxed);
++    let unavailable = processed.saturating_sub(written + reused);
++    println!("offline-done {processed} {written} {reused} {missing} {unavailable}");
++    Ok(())
++}
++
++fn write_offline_manifest(event: &str) -> Result<(), &'static str> {
++    match super::manifest::flush() {
++        Some(Ok(entries)) => println!("{event} {entries}"),
++        Some(Err(_)) => return Err("Could not save the warm manifest"),
++        None => {}
++    }
++    Ok(())
++}
++
+ /// `LARP_QUAD_PREWARM=1`: [`listed`] and [`created`] also prewarm the quad
+ /// mask variant of every pipeline that can take the mask
+ /// (`GraphicsState::takes_quad_mask`), not only those a draw asked for in an
+diff --git a/crates/larp-gpu/src/pipeline/manifest.rs b/crates/larp-gpu/src/pipeline/manifest.rs
+index eb9ff39..4814e09 100644
+--- a/crates/larp-gpu/src/pipeline/manifest.rs
++++ b/crates/larp-gpu/src/pipeline/manifest.rs
+@@ -716,14 +716,14 @@ pub(crate) const PIPELINE_SOURCES: &[(&str, &str)] = &[
+     ("halves.rs", include_str!("../halves.rs")),
+     ("indirect.rs", include_str!("../indirect.rs")),
+     ("nullviews.rs", include_str!("../nullviews.rs")),
+-    ("pipeline.rs", include_str!("../pipeline.rs")),
+-    ("pipeline/blobs.rs", include_str!("blobs.rs")),
++    ("pipeline.rs", include_str!(concat!(env!("LARP_OFFLINE_ORIGINAL_SOURCES"), "/pipeline.rs"))),
++    ("pipeline/blobs.rs", include_str!(concat!(env!("LARP_OFFLINE_ORIGINAL_SOURCES"), "/pipeline/blobs.rs"))),
+     ("pipeline/catalog.rs", include_str!("catalog.rs")),
+     ("pipeline/created.rs", include_str!("created.rs")),
+     ("pipeline/host.rs", include_str!("host.rs")),
+     ("pipeline/known.rs", include_str!("known.rs")),
+-    ("pipeline/make.rs", include_str!("make.rs")),
+-    ("pipeline/manifest.rs", include_str!("manifest.rs")),
++    ("pipeline/make.rs", include_str!(concat!(env!("LARP_OFFLINE_ORIGINAL_SOURCES"), "/pipeline/make.rs"))),
++    ("pipeline/manifest.rs", include_str!(concat!(env!("LARP_OFFLINE_ORIGINAL_SOURCES"), "/pipeline/manifest.rs"))),
+     ("pipeline/samplers.rs", include_str!("samplers.rs")),
+     ("pipeline/samplers/list.rs", include_str!("samplers/list.rs")),
+     ("primitive.rs", include_str!("../primitive.rs")),
+@@ -825,7 +825,8 @@ fn identity_now(dir: &Path) -> [u8; IDENTITY] {
+     let parts = Parts {
+         dir: dir.as_os_str().as_encoded_bytes().to_vec(),
+         sources: *source_digest(),
+-        build_config: env!("LARP_BUILD_CONFIG"),
++        // Match the exact official build whose cache this preparer warms.
++        build_config: env!("LARP_OFFLINE_OFFICIAL_BUILD_CONFIG"),
+         translation: translation_settings(),
+         diagnostics: cfg!(feature = "diagnostics"),
+         sites_counted: larp_shader::emit::sites::counted(),
+diff --git a/crates/larp-hle/src/modules/d3d12x.rs b/crates/larp-hle/src/modules/d3d12x.rs
+index 4146875..87218fb 100644
+--- a/crates/larp-hle/src/modules/d3d12x.rs
++++ b/crates/larp-hle/src/modules/d3d12x.rs
+@@ -45,7 +45,7 @@ pub fn use_shader_cache(dir: std::path::PathBuf, pipelines: std::path::PathBuf)
+
+ pub use larp_gpu::pipeline::{
+     configure_graphics_pipeline_residency, configure_preload_threads, render_phases_hooked, save_pipeline_cache,
+-    stacks_at_stall, wait_until_all_made,
++    stacks_at_stall, wait_until_all_made, warm_offline,
+ };
+ /// Our own compiled shaders in place of translations, for the run's start and the offline
+ /// translator.

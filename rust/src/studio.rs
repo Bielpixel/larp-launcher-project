@@ -45,6 +45,7 @@ pub struct Studio {
     pub versions: Vec<String>,
     pub notes: std::collections::BTreeMap<String, String>,
     pub stable: String,
+    pub port_preview: String,
     pub notes_tab: usize,
     pub note_tag: String,
     pub app_note_tag: String,
@@ -152,6 +153,7 @@ impl Library {
         }
     }
     pub fn port_job(&mut self, mode: &str) {
+        self.studio.port_preview.clear();
         if mode == "Install" && !self.installed() {
             self.studio.first_setup = true;
         }
@@ -353,6 +355,10 @@ impl Library {
             self.studio.port_available = x.starts_with("available|");
             self.studio.port_current = x.starts_with("current|");
             self.studio.port_error = false;
+            return;
+        }
+        if let Some(tag) = s.strip_prefix("PREVIEW|") {
+            self.studio.port_preview = tag.to_owned();
             return;
         }
         if let Some(x) = s.strip_prefix("PACKAGE|") {
@@ -736,7 +742,7 @@ impl Library {
         } else if install {
             "Atualização disponível"
         } else if self.studio.port_current {
-            "Você está em dia"
+            "Versão estável em dia"
         } else {
             "Verificar versão"
         };
@@ -746,6 +752,12 @@ impl Library {
         } else {
             &self.studio.port
         });
+        if !self.studio.port_preview.is_empty() && self.studio.selected.is_empty() {
+            u.label(format!(
+                "Pré-release {} disponível no seletor de versões.",
+                self.studio.port_preview
+            ));
+        }
         u.horizontal(|u| {
             let (label, mode) = if recover {
                 ("Recuperar instalação", "Recover")

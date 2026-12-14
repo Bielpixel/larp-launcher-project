@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 repo = "larpcity/larp"
 tags = json.loads(subprocess.check_output(["gh","release","list","-R",repo,"--limit","500","--json","tagName,isDraft"]))
-tags = [r["tagName"] for r in tags if not r["isDraft"] and re.fullmatch(r"v\d+\.\d+\.\d+(?:-(?:amd|nvidia)(?:\.\d+)?)?(?:-rc\.\d+)?",r["tagName"])]
+tags = [r["tagName"] for r in tags if not r["isDraft"] and re.fullmatch(r"v\d+\.\d+(?:\.\d+)?(?:-(?:amd|nvidia)(?:\.\d+)?)?(?:-rc\.\d+)?",r["tagName"])]
 def read_release(tag):
     release = json.loads(subprocess.check_output(["gh","api","--cache","10m",f"repos/{repo}/releases/tags/{tag}"]))
     assets = [{k:a[k] for k in ("name","size","digest","browser_download_url","state")} for a in release["assets"]

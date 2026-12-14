@@ -60,14 +60,28 @@ jobs:
           path: upstream
           persist-credentials: false
       - name: Aplicar adaptação, compilar e verificar a CLI
+        env:
+          LARP_OFFLINE_OFFICIAL_BUILD_CONFIG: ${{ steps.identity.outputs.build_config }}
+          OFFICIAL_RUSTC: ${{ steps.identity.outputs.rustc }}
         run: |
           $ErrorActionPreference = 'Stop'
           $i = $env:BUILD_ITEM | ConvertFrom-Json
-          $patches = @(
-            (Resolve-Path "source/v1.3.1-rc4-$($i.channel)-offline.patch").Path
-            (Resolve-Path "source/v1.3.0-$($i.channel)-offline.patch").Path
-          )
+          if ($i.tag -eq 'v1.4-rc.1') {
+            $patches = @((Resolve-Path 'source/v1.4-rc1-offline.patch').Path)
+            $env:LARP_OFFLINE_ORIGINAL_SOURCES = Join-Path $env:RUNNER_TEMP 'larp-offline-original-sources'
+            python .github/scripts/compilers.py snapshot-pipeline-sources upstream $env:LARP_OFFLINE_ORIGINAL_SOURCES
+            if ($LASTEXITCODE) { throw 'Não foi possível preservar as fontes do manifesto oficial.' }
+          } else {
+            $patches = @(
+              (Resolve-Path "source/v1.3.1-rc4-$($i.channel)-offline.patch").Path
+              (Resolve-Path "source/v1.3.0-$($i.channel)-offline.patch").Path
+            )
+          }
           Set-Location upstream
+          if ($i.tag -eq 'v1.4-rc.1') {
+            $rustc = (& rustc --version --verbose) -join ' | '
+            if ($LASTEXITCODE -or $rustc -cne $env:OFFICIAL_RUSTC) { throw 'Toolchain diferente da usada no runtime oficial.' }
+          }
           $selected = $null
           foreach ($patch in $patches) {
             git apply --ignore-space-change --check $patch
