@@ -144,6 +144,7 @@ impl Library {
             ("Biblioteca", Page::Library, 0),
             ("Cache de shaders", Page::Cache, 0),
             ("Mods · Menyoo DX12", Page::Mods, 0),
+            ("Servidores online · AmericasM", Page::Servers, 0),
             ("Configurações · Ajustes rápidos", Page::Settings, 0),
             ("Gráficos", Page::Settings, 1),
             ("Inicialização", Page::Settings, 2),
