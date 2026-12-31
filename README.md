@@ -17,6 +17,10 @@ A Biblioteca mostra a ação correspondente à instalação ou à sessão em and
 
 Use **Mods → Explorar mods** para abrir a página oficial de um mod do Port Watch e instalar os pacotes com suporte direto. Em **Meus mods**, ative ou desative os pacotes reconhecidos. Em **Saves**, consulte o título e a porcentagem dos slots atuais e dos backups.
 
+## Servidores online
+
+Na Biblioteca, **Servidores online** mostra a lista pública do [AmericasM](https://americasm.tech), um multiplayer instalado à parte. **Entrar no servidor** abre o AmericasM, que inicia o jogo com o runtime e os ajustes dele. A lista só é consultada com essa tela aberta.
+
 ## Instalação
 
 Baixe o ZIP em [Releases](https://github.com/Bielpixel/larp-launcher-project/releases). Extraia a pasta **Larp** em um local separado da pasta do jogo. Abra **LarpLauncher.exe** e clique em **Instalar o port**. O launcher escolhe o FULL compatível com a GPU e pede a pasta do jogo quando necessário. Use **Preparar cache** para antecipar a compilação quando houver um preparador compatível. Quando ele estiver indisponível, você pode iniciar pelo botão **Jogar**.

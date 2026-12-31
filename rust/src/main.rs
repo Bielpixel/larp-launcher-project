@@ -6,6 +6,7 @@ mod jobs;
 mod mods;
 mod catalog;
 mod reader;
+mod servers;
 mod settings;
 mod storage;
 mod studio;
@@ -184,6 +185,7 @@ fn transition_offset(seconds: f64) -> f32 {
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Mods,
+    Servers,
     System,
     Search,
     Activity,
@@ -197,6 +199,7 @@ enum Page {
 
 struct Library {
     mods: mods::Manager,
+    servers: servers::Servers,
     port_watch: Option<(String, wry::WebView, wry::Rect, bool)>,
     diag: diagnostics::Diagnostics,
     root: PathBuf,
@@ -372,6 +375,7 @@ impl Library {
         );
         let mut s = Self {
             mods: Default::default(),
+            servers: Default::default(),
             port_watch: None,
             diag: Default::default(),
             numeral,
@@ -461,6 +465,7 @@ impl Library {
             }
             Some("--updates") => s.page = Page::Updates,
             Some("--mods") => s.page = Page::Mods,
+            Some("--servers") => s.page = Page::Servers,
             Some("--cache") => s.page = Page::Cache,
             _ => {}
         }
@@ -792,9 +797,14 @@ impl Library {
                         self.source = 0;
                         self.read_log();
                     }
-                } else if u.button("Ajustes rápidos").clicked() {
-                    self.studio.settings.group = 0;
-                    self.open("settings");
+                } else {
+                    if u.button("Ajustes rápidos").clicked() {
+                        self.studio.settings.group = 0;
+                        self.open("settings");
+                    }
+                    if u.button("Servidores online").clicked() {
+                        self.page = Page::Servers;
+                    }
                 }
             });
         }
@@ -1183,6 +1193,7 @@ impl eframe::App for Library {
             return;
         }
         if self.page != Page::Mods { self.mods.reset(); }
+        if self.page != Page::Servers { self.servers.open = false; }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::ArrowLeft)) {
             self.go_back();
         }
@@ -1234,7 +1245,8 @@ impl eframe::App for Library {
                             || (page == Page::Settings && self.page == Page::Campaign)
                             || (page == Page::System
                                 && matches!(self.page, Page::Activity | Page::Logs))
-                            || (page == Page::Library && self.page == Page::Cache);
+                            || (page == Page::Library
+                                && matches!(self.page, Page::Cache | Page::Servers));
                         let hit = ui.add_sized(
                             [if page == Page::Mods { 72. } else if page == Page::Library { 100. } else { 123. }, 38.],
                             egui::Button::new(RichText::new(label).size(15.).color(if active {
@@ -1401,6 +1413,8 @@ impl eframe::App for Library {
                     self.updates(ui)
                 } else if self.page == Page::Mods {
                     self.mods_view(ui)
+                } else if self.page == Page::Servers {
+                    self.servers_view(ui)
                 } else if self.page == Page::Cache {
                     self.cache(ui)
                 } else if self.page == Page::Settings {
